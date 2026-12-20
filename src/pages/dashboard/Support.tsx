@@ -1,13 +1,21 @@
-
-import React from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import React, { useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Search, HeadphonesIcon, BookOpenIcon, MessageCircleIcon } from "lucide-react";
+import { adminApi } from "@/lib/services";
+import { errorMessage } from "@/lib/api";
+import { toast } from "sonner";
 
 const Support = () => {
+  const [contactName, setContactName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [contactSubject, setContactSubject] = useState("");
+  const [contactMessage, setContactMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const faqs = [
     {
       question: "How do I connect my exchange API?",
@@ -35,9 +43,30 @@ const Support = () => {
     }
   ];
 
+  const handleContactSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    try {
+      await adminApi.sendEmail({
+        subject: contactSubject,
+        message: `From: ${contactName} (${contactEmail})\n\n${contactMessage}`,
+        send_to_all: false,
+      });
+      toast.success("Message sent successfully! Our support team will get back to you shortly.");
+      setContactName("");
+      setContactEmail("");
+      setContactSubject("");
+      setContactMessage("");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div>
+      <div className="flex flex-col gap-2">
         <h2 className="text-2xl font-bold tracking-tight">Help & Support</h2>
         <p className="text-muted-foreground">
           Find answers, get help, and contact our support team.
@@ -93,30 +122,33 @@ const Support = () => {
               <CardTitle>Contact Our Support Team</CardTitle>
             </CardHeader>
             <CardContent>
-              <form className="space-y-4">
+              <form onSubmit={handleContactSubmit} className="space-y-4">
                 <div className="space-y-2">
                   <label htmlFor="name" className="text-sm font-medium">Name</label>
-                  <Input id="name" placeholder="Your name" />
+                  <Input id="name" value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Your name" required />
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="email" className="text-sm font-medium">Email</label>
-                  <Input id="email" type="email" placeholder="Your email address" />
+                  <Input id="email" type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="Your email address" required />
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="subject" className="text-sm font-medium">Subject</label>
-                  <Input id="subject" placeholder="What is your issue about?" />
+                  <Input id="subject" value={contactSubject} onChange={(e) => setContactSubject(e.target.value)} placeholder="What is your issue about?" required />
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="message" className="text-sm font-medium">Message</label>
                   <textarea 
                     id="message" 
+                    value={contactMessage}
+                    onChange={(e) => setContactMessage(e.target.value)}
                     rows={4} 
                     className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     placeholder="Describe your issue in detail"
+                    required
                   ></textarea>
                 </div>
-                <Button type="submit" className="bg-torgovo-blue hover:bg-torgovo-blue/80">
-                  Submit Request
+                <Button type="submit" className="bg-torgovo-blue hover:bg-torgovo-blue/80" disabled={isSubmitting}>
+                  {isSubmitting ? "Sending..." : "Submit Request"}
                 </Button>
               </form>
             </CardContent>

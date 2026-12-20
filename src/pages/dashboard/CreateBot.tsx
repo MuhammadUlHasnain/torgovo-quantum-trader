@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, ArrowLeft, ArrowRight, Bot, Grid3X3, TrendingUp, Sparkles, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { botsApi, tradingApi } from "@/lib/services";
+import { botsApi, tradingApi, asList } from "@/lib/services";
+import type { StrategyConfig } from "@/types/api";
 import { errorMessage, API_BASE_URL } from "@/lib/api";
 import { SUPPORTED_EXCHANGES, COMING_SOON_EXCHANGES } from "@/types/api";
 import { cn } from "@/lib/utils";
@@ -65,6 +66,30 @@ const CreateBot = () => {
     return DEFAULT_PAIRS;
   }, [symData]);
 
+  // Admin-authored presets (GET /trading/strategy-configs/ — read-only).
+  const { data: presetData } = useQuery({
+    queryKey: ["strategy-configs"],
+    queryFn: tradingApi.strategyConfigs,
+    staleTime: 10 * 60 * 1000,
+  });
+  const presets = useMemo(() => {
+    const wanted = type === "webhook" ? "signal" : type;
+    return asList<StrategyConfig>(presetData).filter((c) => !wanted || c.strategy === wanted);
+  }, [presetData, type]);
+
+  const applyPreset = (preset: StrategyConfig) => {
+    const next: Record<string, string | number> = {};
+    Object.entries(preset.default_parameters ?? {}).forEach(([k, v]) => {
+      if (k in params && (typeof v === "string" || typeof v === "number")) next[k] = v;
+    });
+    if (!Object.keys(next).length) {
+      toast.info("This preset has no parameters this form understands.");
+      return;
+    }
+    setParams((p) => ({ ...p, ...next }));
+    toast.success(`Applied preset "${preset.name}"`);
+  };
+
   const setParam = (k: keyof typeof params, v: string | number) => setParams((p) => ({ ...p, [k]: v }));
 
   const canNext = () => {
@@ -84,7 +109,7 @@ const CreateBot = () => {
   const submit = async () => {
     if (!type || !exchange || !pair) return;
     const isGrid = type === "grid";
-    const body: Record<string, any> = {
+    const body: Record<string, unknown> = {
       bot_name: params.bot_name.trim(),
       exchange,
       trading_pair: pair,
@@ -126,7 +151,7 @@ const CreateBot = () => {
                 className={cn("card-3d cursor-pointer transition-colors", type === t.id && "border-torgovo-purple")}
                 onClick={() => {
                   if (t.id === "webhook") { navigate("/dashboard/create-signal-bot"); return; }
-                  if (t.id === "quantum_ai") { navigate("/dashboard/invest-in-bot"); return; }
+                  if (t.id === "quantum_ai") { navigate("/dashboard/quantum-ai"); return; }
                   setType(t.id); setStep(1);
                 }}
               >
@@ -268,6 +293,18 @@ const CreateBot = () => {
             <CardDescription>Configure how your {type === "grid" ? "grid" : "martingale"} bot trades.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
+            {!!presets.length && (
+              <div className="md:col-span-2 space-y-2">
+                <Label>Presets</Label>
+                <div className="flex flex-wrap gap-2">
+                  {presets.map((preset) => (
+                    <Button key={preset.id} type="button" size="sm" variant="outline" onClick={() => applyPreset(preset)} title={preset.description || undefined}>
+                      {preset.name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="space-y-1 md:col-span-2">
               <Label htmlFor="bot-name">Bot name</Label>
               <Input id="bot-name" value={params.bot_name} onChange={(e) => setParam("bot_name", e.target.value)} placeholder="My Grid Bot" />

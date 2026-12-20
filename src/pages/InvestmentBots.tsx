@@ -6,6 +6,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { CheckCircle2, TrendingUp, Shield, DollarSign, Users, BarChart3 } from "lucide-react";
 import { Link } from "react-router-dom";
 
+// Approved, non-promissory return wording. No verified per-bot performance
+// endpoint exists yet, so fixed monthly return figures are not published.
+const RETURN_POTENTIAL = "Typically 2-10% monthly, not guaranteed";
+const RISK_DISCLOSURE =
+  "Trading and investing carry risk of loss. Past performance is not a guarantee of future results.";
+
 const InvestmentBots = () => {
   const supportedCoins = [
     { name: "USDT", icon: "₮", color: "text-green-500" },
@@ -21,15 +27,13 @@ const InvestmentBots = () => {
       type: "ai_grid",
       description: "Advanced QuantumAI grid trading that adapts to market conditions",
       minInvestment: "$100",
-      expectedReturn: "12-18% monthly",
       riskLevel: "Medium",
     },
     {
       name: "Martingale Bot",
       type: "martingale",
-      description: "Smart cost-averaging strategy for consistent profits",
+      description: "Smart cost-averaging strategy with staged position sizing",
       minInvestment: "$100",
-      expectedReturn: "10-15% monthly",
       riskLevel: "Medium-High",
     },
   ];
@@ -38,10 +42,10 @@ const InvestmentBots = () => {
     <Layout>
       <HeroSection
         heroTitle="Invest in Managed Bots"
-        subtitle="Let our professional bots trade for you across multiple exchanges. Simply invest and watch your portfolio grow."
+        subtitle="Let our managed bots trade for you across multiple exchanges. Invest, then track results in your dashboard."
       >
         <Button className="bg-accent-primary hover:bg-accent-primary/90" asChild>
-          <Link to="/dashboard/invest-in-bot">Start Investing</Link>
+          <Link to="/dashboard/subscriptions">Start Investing</Link>
         </Button>
       </HeroSection>
 
@@ -60,7 +64,7 @@ const InvestmentBots = () => {
               step: "1",
               icon: DollarSign,
               title: "Choose Your Bot",
-              description: "Select from our high-performing managed bots",
+              description: "Select from our managed bot strategies",
             },
             {
               step: "2",
@@ -78,7 +82,7 @@ const InvestmentBots = () => {
               step: "4",
               icon: BarChart3,
               title: "Track Performance",
-              description: "Monitor your profits in real-time dashboard",
+              description: "Monitor your performance in the dashboard",
             },
           ].map((item) => (
             <Card key={item.step} className="glass-card text-center">
@@ -128,26 +132,25 @@ const InvestmentBots = () => {
                       <p className="text-lg font-bold">{bot.minInvestment}</p>
                     </div>
                     <div>
-                      <p className="text-sm text-muted-foreground">Expected Return</p>
-                      <p className="text-lg font-bold text-green-500">{bot.expectedReturn}</p>
+                      <p className="text-sm text-muted-foreground">Return Potential</p>
+                      <p className="text-sm font-semibold">{RETURN_POTENTIAL}</p>
                     </div>
                     <div>
                       <p className="text-sm text-muted-foreground">Risk Level</p>
                       <p className="text-lg font-bold">{bot.riskLevel}</p>
                     </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Active Investors</p>
-                      <p className="text-lg font-bold">250+</p>
-                    </div>
                   </div>
                   <Button className="w-full bg-torgovo-purple hover:bg-torgovo-purple-dim" asChild>
-                    <Link to={`/dashboard/invest-in-bot?type=${bot.type}`}>
+                    <Link to={`/dashboard/subscriptions?type=${bot.type}`}>
                       Invest Now
                     </Link>
                   </Button>
                 </CardContent>
               </Card>
             ))}
+          </div>
+          <div className="mt-8 rounded-md border border-yellow-600/30 bg-yellow-600/10 p-4">
+            <p className="text-sm text-muted-foreground">{RISK_DISCLOSURE}</p>
           </div>
         </div>
 
@@ -168,8 +171,8 @@ const InvestmentBots = () => {
               },
               {
                 icon: TrendingUp,
-                title: "Consistent Returns",
-                description: "Proven track record of profitable trading",
+                title: "Transparent Performance",
+                description: "Live and historical results are visible in your dashboard",
               },
               {
                 icon: BarChart3,

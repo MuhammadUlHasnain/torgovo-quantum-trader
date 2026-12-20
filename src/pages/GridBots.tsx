@@ -12,7 +12,6 @@ import { botComparisonFeatures } from "@/components/ui/comparison-data";
 import BotTabs from "@/components/trading/BotTabs";
 import GridTradingVisual from "@/components/trading/GridTradingVisual";
 import BotFaqSection from "@/components/trading/BotFaqSection";
-import TestimonialSection from "@/components/ui/testimonial-section";
 
 const GridBots = () => {
   return (
@@ -22,7 +21,7 @@ const GridBots = () => {
         subtitle="Automate your trading with advanced QuantumAI grid strategies that work in any market condition."
       >
         <Button className="bg-accent-primary hover:bg-accent-primary/90" asChild>
-          <Link to="/dashboard/invest-in-bot?type=ai_grid">Invest Now</Link>
+          <Link to="/dashboard/quantum-ai">Invest Now</Link>
         </Button>
       </HeroSection>
       
@@ -163,66 +162,23 @@ const GridBots = () => {
         </div>
         
         <div className="mt-16 glass-card p-6">
-          <h2 className="text-2xl font-bold mb-6">Grid Bot Performance Metrics</h2>
-          <div className="grid gap-8 md:grid-cols-3">
-            {[
-              {
-                metric: "Avg. Monthly Return",
-                value: "4.3% - 12.8%",
-                description: "Based on BTC/USDT ranging markets"
-              },
-              {
-                metric: "Win Rate",
-                value: "94.7%",
-                description: "Percentage of profitable grid setups"
-              },
-              {
-                metric: "Avg. Trade Profit",
-                value: "0.15% - 0.45%",
-                description: "Profit per completed grid trade"
-              }
-            ].map((item) => (
-              <div key={item.metric} className="text-center space-y-2">
-                <h3 className="text-lg font-medium text-muted-foreground">{item.metric}</h3>
-                <p className="text-3xl font-bold text-torgovo-purple">{item.value}</p>
-                <p className="text-sm text-muted-foreground">{item.description}</p>
-              </div>
-            ))}
-          </div>
+          <h2 className="text-2xl font-bold mb-4">Risk &amp; Return Disclosure</h2>
+          <p className="text-muted-foreground">
+            We do not publish per-strategy return, win-rate or profit-per-trade figures for our grid bots,
+            because no verified live-performance dataset backs them yet. Any such figures quoted elsewhere
+            should be treated as hypothetical.
+          </p>
           <div className="mt-6 p-4 border border-yellow-600/30 rounded-md bg-yellow-600/10">
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle className="h-5 w-5 text-yellow-600" />
-              <h4 className="font-medium text-yellow-600">Performance Disclaimer</h4>
+              <h4 className="font-medium text-yellow-600">Risk Disclosure</h4>
             </div>
             <p className="text-sm text-muted-foreground">
-              Past performance is not indicative of future results. The metrics shown are based on historical 
-              backtests and simulations. Actual results may vary depending on market conditions, parameters 
-              used, and capital deployed.
+              Trading and investing carry risk of loss. Past performance is not a guarantee of future results.
+              Actual results vary with market conditions, the parameters used and the capital deployed.
             </p>
           </div>
         </div>
-        
-        <TestimonialSection 
-          title="What Traders Say About Our Grid Bots"
-          testimonials={[
-            {
-              content: "I've tried several grid bots, but Torgovo's implementation is by far the most intuitive and profitable. The custom parameters give me exactly the control I need.",
-              author: "Michael K.",
-              role: "Day Trader, 3 years"
-            },
-            {
-              content: "The grid strategy has transformed my crypto trading. Even in sideways markets, I'm consistently making 5-8% monthly without having to watch charts all day.",
-              author: "Sarah L.",
-              role: "Part-time Trader"
-            },
-            {
-              content: "As an institution, we need reliable automation. Torgovo's grid bots have been running flawlessly for over a year, generating steady returns for our clients.",
-              author: "David M.",
-              role: "Portfolio Manager"
-            }
-          ]}
-          className="mt-16"
-        />
         
         <BotFaqSection 
           title="Frequently Asked Questions About Grid Bots"

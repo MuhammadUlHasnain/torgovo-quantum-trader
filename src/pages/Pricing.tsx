@@ -85,7 +85,7 @@ const FALLBACK_TIERS: Tier[] = [
       { included: true, label: "Custom bot allocations" },
       { included: true, label: "Custom webhook volume" },
       { included: true, label: "Dedicated account manager" },
-      { included: true, label: "SLA guarantees" },
+      { included: true, label: "Custom support terms" },
       { included: true, label: "Custom reporting & integrations" },
       { included: true, label: "Priority onboarding & training" },
     ],
@@ -297,7 +297,7 @@ const Pricing = () => {
             <h2 className="text-2xl font-bold mb-4">Need something custom?</h2>
             <p className="text-muted-foreground mb-6">
               Trading firms and institutions can get dedicated support, custom allocations,
-              and SLA guarantees on our Enterprise plan.
+              and custom support terms on our Enterprise plan.
             </p>
             <Button asChild className="bg-torgovo-purple hover:bg-torgovo-purple/80">
               <Link to="/help-support">Contact Sales</Link>

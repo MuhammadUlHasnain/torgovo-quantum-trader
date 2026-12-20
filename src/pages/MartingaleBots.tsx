@@ -18,7 +18,7 @@ const MartingaleBots = () => {
         subtitle="Leverage cost-averaging strategies that adjust positions based on market movements for optimal results."
       >
         <Button className="bg-accent-primary hover:bg-accent-primary/90" asChild>
-          <Link to="/dashboard/invest-in-bot?type=martingale">Invest Now</Link>
+          <Link to="/dashboard/subscriptions">Invest Now</Link>
         </Button>
       </HeroSection>
       

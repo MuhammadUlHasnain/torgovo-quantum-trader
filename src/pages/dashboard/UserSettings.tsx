@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,26 +27,136 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import ThemeSettings from "@/components/theme/ThemeSettings";
+import { authApi } from "@/lib/services";
+import type { User as ApiUser } from "@/types/api";
+import { errorMessage } from "@/lib/api";
 
 const UserSettings = () => {
-  const [showCurrentPassword, setShowCurrentPassword] = React.useState(false);
-  const [showNewPassword, setShowNewPassword] = React.useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = React.useState(false);
+const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   
-  const handleSaveProfile = () => {
-    toast.success("Profile settings saved successfully!");
+  // Form state
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [timezone, setTimezone] = useState("UTC");
+  const [marketing, setMarketing] = useState(false);
+  
+  // Password change state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  
+  // Loading states
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [settingUp2FA, setSettingUp2FA] = useState(false);
+  const [confirming2FA, setConfirming2FA] = useState(false);
+  const [disabling2FA, setDisabling2FA] = useState(false);
+  const [twoFaCode, setTwoFaCode] = useState("");
+  
+  // Fetch user profile on mount
+  const [userData, setUserData] = useState<ApiUser | null>(null);
+  const [twoFaEnabled, setTwoFaEnabled] = useState(false);
+  
+  useEffect(() => {
+    let mounted = true;
+    authApi.me().then((r) => {
+      if (!mounted) return;
+      // /auth/user/ returns the profile directly; keep the legacy { data } envelope fallback.
+      const u: ApiUser = (r as unknown as { data?: ApiUser }).data ?? r;
+      setFirstName(u.first_name || "");
+      setLastName(u.last_name || "");
+      setPhone(u.phone_number || "");
+      setTimezone(u.timezone || "UTC");
+      setMarketing(!!u.email_notifications);
+      setTwoFaEnabled(!!u.two_factor_enabled);
+    }).catch(() => {
+      // Silent fail - user might not be logged in
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      await authApi.updateMe({
+        first_name: firstName,
+        last_name: lastName,
+        phone_number: phone,
+        timezone,
+        email_notifications: marketing,
+      });
+      toast.success("Profile saved successfully!");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSavingProfile(false);
+    }
   };
-  
-  const handleChangePassword = () => {
-    toast.success("Password changed successfully!");
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setChangingPassword(true);
+    try {
+      await authApi.changePassword(currentPassword, newPassword, confirmPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.success("Password changed successfully!");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setChangingPassword(false);
+    }
   };
-  
+
   const handleSaveNotifications = () => {
     toast.success("Notification preferences saved!");
   };
-  
-  const handle2FAEnable = () => {
-    toast.success("2FA verification code sent to your email!");
+
+  const handle2FAEnable = async () => {
+    setSettingUp2FA(true);
+    try {
+      const res = await authApi.twoFactorSetup(currentPassword);
+      toast.success("2FA setup initiated! Enter the code from your authenticator app.");
+      // Reset the current password field after setup
+      setCurrentPassword("");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSettingUp2FA(false);
+    }
+  };
+
+  const handleConfirmTwoFA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setConfirming2FA(true);
+    try {
+      await authApi.twoFactorConfirm(twoFaCode);
+      setTwoFaCode("");
+      toast.success("2FA enabled successfully!");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setConfirming2FA(false);
+    }
+  };
+
+  const handleDisableTwoFA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDisabling2FA(true);
+    try {
+      await authApi.twoFactorDisable(currentPassword, twoFaCode);
+      setTwoFaCode("");
+      toast.success("2FA disabled successfully!");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setDisabling2FA(false);
+    }
   };
 
   return (
@@ -117,98 +227,112 @@ const UserSettings = () => {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <div className="flex items-center space-x-4">
-                <div className="h-20 w-20 rounded-full bg-muted flex items-center justify-center overflow-hidden border border-border">
-                  <span className="text-2xl font-medium">JD</span>
-                  {/* Display actual avatar image if available */}
-                  {/* <img src="" alt="Profile" className="h-full w-full object-cover" /> */}
-                </div>
-                <div>
-                  <Button size="sm" className="mb-2">
-                    Upload Photo
-                  </Button>
-                  <p className="text-xs text-muted-foreground">
-                    JPG, PNG or GIF. 1MB max size.
-                  </p>
-                </div>
-              </div>
-              
-              <Separator />
-              
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="firstName">First Name</Label>
-                  <Input id="firstName" defaultValue="John" />
-                </div>
-                
-                <div className="space-y-2">
-                  <Label htmlFor="lastName">Last Name</Label>
-                  <Input id="lastName" defaultValue="Doe" />
-                </div>
-                
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="email"
-                      className="pl-10"
-                      defaultValue="john.doe@example.com"
-                      disabled
-                    />
+              <form onSubmit={handleSaveProfile}>
+                <div className="flex items-center space-x-4">
+                  <div className="h-20 w-20 rounded-full bg-muted flex items-center justify-center overflow-hidden border border-border">
+                    <span className="text-2xl font-medium">
+                      {(firstName.charAt(0) || "J")}{(lastName.charAt(0) || "D")}
+                    </span>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    Email changes require verification from support
-                  </p>
-                </div>
-                
-                <div className="space-y-2">
-                  <Label htmlFor="phone">Phone Number</Label>
-                  <div className="relative">
-                    <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="phone"
-                      className="pl-10"
-                      placeholder="+1 (555) 123-4567"
-                    />
+                  <div>
+                    <Button size="sm" className="mb-2">
+                      Upload Photo
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      JPG, PNG or GIF. 1MB max size.
+                    </p>
                   </div>
                 </div>
                 
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="timezone">Timezone</Label>
-                  <select 
-                    id="timezone" 
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    defaultValue="UTC"
+                <Separator />
+                
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="firstName">First Name</Label>
+                    <Input
+                      id="firstName"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                    />
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="lastName">Last Name</Label>
+                    <Input
+                      id="lastName"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                    />
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email</Label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="email"
+                        className="pl-10"
+                        defaultValue={userData?.email || ""}
+                        disabled
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Email changes require verification from support
+                    </p>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Phone Number</Label>
+                    <div className="relative">
+                      <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="phone"
+                        className="pl-10"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="+1 (555) 123-4567"
+                      />
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-2 md:col-span-2">
+                    <Label htmlFor="timezone">Timezone</Label>
+                    <select 
+                      id="timezone" 
+                      value={timezone}
+                      onChange={(e) => setTimezone(e.target.value)}
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <option value="UTC">UTC (Coordinated Universal Time)</option>
+                      <option value="EST">EST (Eastern Standard Time)</option>
+                      <option value="PST">PST (Pacific Standard Time)</option>
+                      <option value="GMT">GMT (Greenwich Mean Time)</option>
+                      <option value="JST">JST (Japan Standard Time)</option>
+                    </select>
+                  </div>
+                </div>
+                
+                <div className="flex items-center space-x-2">
+                  <Checkbox id="marketing" checked={marketing} onCheckedChange={(v) => setMarketing(Boolean(v))} />
+                  <label
+                    htmlFor="marketing"
+                    className="text-sm leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
                   >
-                    <option value="UTC">UTC (Coordinated Universal Time)</option>
-                    <option value="EST">EST (Eastern Standard Time)</option>
-                    <option value="PST">PST (Pacific Standard Time)</option>
-                    <option value="GMT">GMT (Greenwich Mean Time)</option>
-                    <option value="JST">JST (Japan Standard Time)</option>
-                  </select>
+                    Receive marketing communications
+                  </label>
                 </div>
-              </div>
-              
-              <div className="flex items-center space-x-2">
-                <Checkbox id="marketing" />
-                <label
-                  htmlFor="marketing"
-                  className="text-sm leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                >
-                  Receive marketing communications
-                </label>
-              </div>
-              
-              <div className="flex justify-end">
-                <Button 
-                  className="bg-torgovo-purple hover:bg-torgovo-purple/90"
-                  onClick={handleSaveProfile}
-                >
-                  <Save className="mr-2 h-4 w-4" />
-                  Save Changes
-                </Button>
-              </div>
+                
+                <div className="flex justify-end">
+                  <Button 
+                    className="bg-torgovo-purple hover:bg-torgovo-purple/90"
+                    onClick={handleSaveProfile}
+                    disabled={savingProfile}
+                  >
+                    <Save className="mr-2 h-4 w-4" />
+                    {savingProfile ? "Saving..." : "Save Changes"}
+                  </Button>
+                </div>
+              </form>
             </CardContent>
           </Card>
         </TabsContent>
@@ -223,125 +347,134 @@ const UserSettings = () => {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="currentPassword">Current Password</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="currentPassword"
-                      type={showCurrentPassword ? "text" : "password"}
-                      className="pl-10"
-                      placeholder="••••••••"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                      onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+              <form onSubmit={handleChangePassword}>
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="currentPassword">Current Password</Label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="currentPassword"
+                        type={showCurrentPassword ? "text" : "password"}
+                        className="pl-10"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        placeholder="••••••••"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                        onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                      >
+                        {showCurrentPassword ? (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        )}
+                        <span className="sr-only">
+                          {showCurrentPassword ? "Hide password" : "Show password"}
+                        </span>
+                      </Button>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="newPassword">New Password</Label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="newPassword"
+                        type={showNewPassword ? "text" : "password"}
+                        className="pl-10"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="••••••••"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        )}
+                        <span className="sr-only">
+                          {showNewPassword ? "Hide password" : "Show password"}
+                        </span>
+                      </Button>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="confirmPassword">Confirm New Password</Label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="confirmPassword"
+                        type={showConfirmPassword ? "text" : "password"}
+                        className="pl-10"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="••••••••"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        )}
+                        <span className="sr-only">
+                          {showConfirmPassword ? "Hide password" : "Show password"}
+                        </span>
+                      </Button>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">Password Requirements:</p>
+                    <ul className="text-xs text-muted-foreground space-y-1">
+                      <li className="flex items-center">
+                        <Check className="h-3 w-3 text-green-500 mr-1" />
+                        Minimum 8 characters
+                      </li>
+                      <li className="flex items-center">
+                        <Check className="h-3 w-3 text-green-500 mr-1" />
+                        At least one uppercase letter
+                      </li>
+                      <li className="flex items-center">
+                        <Check className="h-3 w-3 text-green-500 mr-1" />
+                        At least one number
+                      </li>
+                      <li className="flex items-center">
+                        <Check className="h-3 w-3 text-green-500 mr-1" />
+                        At least one special character
+                      </li>
+                    </ul>
+                  </div>
+                  
+                  <div className="flex justify-end">
+                    <Button 
+                      className="bg-torgovo-purple hover:bg-torgovo-purple/90"
+                      onClick={handleChangePassword}
+                      disabled={changingPassword}
                     >
-                      {showCurrentPassword ? (
-                        <EyeOff className="h-4 w-4 text-muted-foreground" />
-                      ) : (
-                        <Eye className="h-4 w-4 text-muted-foreground" />
-                      )}
-                      <span className="sr-only">
-                        {showCurrentPassword ? "Hide password" : "Show password"}
-                      </span>
+                      {changingPassword ? "Changing..." : "Change Password"}
                     </Button>
                   </div>
                 </div>
-                
-                <div className="space-y-2">
-                  <Label htmlFor="newPassword">New Password</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="newPassword"
-                      type={showNewPassword ? "text" : "password"}
-                      className="pl-10"
-                      placeholder="••••••••"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                      onClick={() => setShowNewPassword(!showNewPassword)}
-                    >
-                      {showNewPassword ? (
-                        <EyeOff className="h-4 w-4 text-muted-foreground" />
-                      ) : (
-                        <Eye className="h-4 w-4 text-muted-foreground" />
-                      )}
-                      <span className="sr-only">
-                        {showNewPassword ? "Hide password" : "Show password"}
-                      </span>
-                    </Button>
-                  </div>
-                </div>
-                
-                <div className="space-y-2">
-                  <Label htmlFor="confirmPassword">Confirm New Password</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="confirmPassword"
-                      type={showConfirmPassword ? "text" : "password"}
-                      className="pl-10"
-                      placeholder="••••••••"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    >
-                      {showConfirmPassword ? (
-                        <EyeOff className="h-4 w-4 text-muted-foreground" />
-                      ) : (
-                        <Eye className="h-4 w-4 text-muted-foreground" />
-                      )}
-                      <span className="sr-only">
-                        {showConfirmPassword ? "Hide password" : "Show password"}
-                      </span>
-                    </Button>
-                  </div>
-                </div>
-                
-                <div className="space-y-2">
-                  <p className="text-sm font-medium">Password Requirements:</p>
-                  <ul className="text-xs text-muted-foreground space-y-1">
-                    <li className="flex items-center">
-                      <Check className="h-3 w-3 text-green-500 mr-1" />
-                      Minimum 8 characters
-                    </li>
-                    <li className="flex items-center">
-                      <Check className="h-3 w-3 text-green-500 mr-1" />
-                      At least one uppercase letter
-                    </li>
-                    <li className="flex items-center">
-                      <Check className="h-3 w-3 text-green-500 mr-1" />
-                      At least one number
-                    </li>
-                    <li className="flex items-center">
-                      <Check className="h-3 w-3 text-green-500 mr-1" />
-                      At least one special character
-                    </li>
-                  </ul>
-                </div>
-                
-                <div className="flex justify-end">
-                  <Button 
-                    className="bg-torgovo-purple hover:bg-torgovo-purple/90"
-                    onClick={handleChangePassword}
-                  >
-                    Change Password
-                  </Button>
-                </div>
-              </div>
+              </form>
             </CardContent>
           </Card>
           
@@ -353,70 +486,123 @@ const UserSettings = () => {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <div className="flex justify-between items-center">
-                <div className="space-y-1">
-                  <p className="font-medium">Authenticator App</p>
-                  <p className="text-sm text-muted-foreground">
-                    Use an app like Google Authenticator or Authy
-                  </p>
-                </div>
-                
-                <div className="flex items-center space-x-2">
-                  <div className="text-sm text-red-500 font-medium">Disabled</div>
-                  <Button 
-                    variant="outline"
-                    size="sm"
-                    className="border-torgovo-purple text-torgovo-purple hover:bg-torgovo-purple/10"
-                    onClick={handle2FAEnable}
-                  >
-                    Enable
-                  </Button>
-                </div>
-              </div>
-              
-              <Separator />
-              
-              <div className="flex justify-between items-center">
-                <div className="space-y-1">
-                  <p className="font-medium">SMS Authentication</p>
-                  <p className="text-sm text-muted-foreground">
-                    Receive a code via SMS when signing in
-                  </p>
-                </div>
-                
-                <div className="flex items-center space-x-2">
-                  <div className="text-sm text-red-500 font-medium">Disabled</div>
-                  <Button 
-                    variant="outline"
-                    size="sm"
-                    disabled
-                  >
-                    Coming Soon
-                  </Button>
-                </div>
-              </div>
-              
-              <Separator />
-              
-              <div className="flex justify-between items-center">
-                <div className="space-y-1">
-                  <p className="font-medium">Security Keys (WebAuthn)</p>
-                  <p className="text-sm text-muted-foreground">
-                    Use a hardware security key like YubiKey
-                  </p>
-                </div>
-                
-                <div className="flex items-center space-x-2">
-                  <div className="text-sm text-red-500 font-medium">Disabled</div>
-                  <Button 
-                    variant="outline"
-                    size="sm"
-                    disabled
-                  >
-                    Coming Soon
-                  </Button>
-                </div>
-              </div>
+              {twoFaEnabled ? (
+                <>
+                  <div className="flex justify-between items-center">
+                    <div className="space-y-1">
+                      <p className="font-medium">Authenticator App</p>
+                      <p className="text-sm text-muted-foreground">
+                        Two-factor authentication is enabled
+                      </p>
+                    </div>
+                    
+                    <div className="flex items-center space-x-2">
+                      <div className="text-sm text-green-500 font-medium">Enabled</div>
+                      <Button 
+                        variant="outline"
+                        size="sm"
+                        className="border-torgovo-purple text-torgovo-purple hover:bg-torgovo-purple/10"
+                        onClick={handleDisableTwoFA}
+                        disabled={disabling2FA}
+                      >
+                        {disabling2FA ? "Disabling..." : "Disable 2FA"}
+                      </Button>
+                    </div>
+                  </div>
+                  
+                  <div className="mt-6">
+                    <form onSubmit={handleConfirmTwoFA} className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="twoFaCode">Verification Code</Label>
+                        <Input
+                          id="twoFaCode"
+                          type="text"
+                          maxLength={6}
+                          value={twoFaCode}
+                          onChange={(e) => setTwoFaCode(e.target.value)}
+                          placeholder="123456"
+                          required
+                        />
+                      </div>
+                      <Button
+                        type="submit"
+                        className="w-full bg-torgovo-purple hover:bg-torgovo-purple/90"
+                        disabled={confirming2FA}
+                      >
+                        {confirming2FA ? "Verifying..." : "Verify Code"}
+                      </Button>
+                    </form>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between items-center">
+                    <div className="space-y-1">
+                      <p className="font-medium">Authenticator App</p>
+                      <p className="text-sm text-muted-foreground">
+                        Use an app like Google Authenticator or Authy
+                      </p>
+                    </div>
+                    
+                    <div className="flex items-center space-x-2">
+                      <div className="text-sm text-red-500 font-medium">Disabled</div>
+                      <Button 
+                        variant="outline"
+                        size="sm"
+                        className="border-torgovo-purple text-torgovo-purple hover:bg-torgovo-purple/10"
+                        onClick={handle2FAEnable}
+                        disabled={settingUp2FA}
+                      >
+                        {settingUp2FA ? "Setting up..." : "Enable"}
+                      </Button>
+                    </div>
+                  </div>
+                  
+                  <Separator />
+                  
+                  <div className="flex justify-between items-center">
+                    <div className="space-y-1">
+                      <p className="font-medium">SMS Authentication</p>
+                      <p className="text-sm text-muted-foreground">
+                        Receive a code via SMS when signing in
+                      </p>
+                    </div>
+                    
+                    <div className="flex items-center space-x-2">
+                      <div className="text-sm text-red-500 font-medium">Disabled</div>
+                      <Button 
+                        variant="outline"
+                        size="sm"
+                        disabled
+                      >
+                        Coming Soon
+                      </Button>
+                    </div>
+                  </div>
+                  
+                  <Separator />
+                  
+                  <div className="flex justify-between items-center">
+                    <div className="space-y-1">
+                      <p className="font-medium">Security Keys (WebAuthn)</p>
+                      <p className="text-sm text-muted-foreground">
+                        Use a hardware security key like YubiKey
+                      </p>
+                    </div>
+                    
+                    <div className="flex items-center space-x-2">
+                      <div className="text-sm text-red-500 font-medium">Disabled</div>
+                      <Button 
+                        variant="outline"
+                        size="sm"
+                        disabled
+                      >
+                        Coming Soon
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
           

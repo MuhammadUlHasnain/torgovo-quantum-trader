@@ -1,9 +1,8 @@
-
 import React from 'react';
 import { SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from '@/components/ui/sidebar';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
-import { Shield, Users, ScrollText, Inbox, Mail, Cpu, Home, Bot, PlusCircle, LineChart, Settings, HelpCircle, Database, Search, TrendingUp, Wallet, DollarSign } from 'lucide-react';
+import { Shield, Users, ScrollText, Inbox, Mail, Cpu, Home, Bot, PlusCircle, LineChart, Settings, HelpCircle, Database, Search, Wallet, DollarSign, Sparkles, FileText, CreditCard, Link, RefreshCw } from 'lucide-react';
 
 const adminLinks = [
   { href: '/dashboard/admin', label: 'Admin Overview', Icon: Shield },
@@ -11,7 +10,9 @@ const adminLinks = [
   { href: '/dashboard/admin/bots', label: 'All Bots', Icon: Cpu },
   { href: '/dashboard/admin/trade-logs', label: 'Trade Logs', Icon: ScrollText },
   { href: '/dashboard/admin/deposits', label: 'Deposit Approvals', Icon: Inbox },
+  { href: '/dashboard/admin/payouts', label: 'Referral Payouts', Icon: DollarSign },
   { href: '/dashboard/admin/emails', label: 'Send Email', Icon: Mail },
+  { href: '/dashboard/admin/channels', label: 'Telegram Channels', Icon: Link },
 ];
 
 const DashboardSidebarNav = () => {
@@ -23,16 +24,12 @@ const DashboardSidebarNav = () => {
           <form>
             <div className="relative">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground z-10" />
-              <Input 
-                type="search" 
-                placeholder="Search..." 
-                className="w-full bg-sidebar-accent pl-8 text-sm z-9 theme-transition" 
-              />
+              <Input type="search" placeholder="Search..." className="w-full bg-sidebar-accent pl-8 text-sm z-9 theme-transition" />
             </div>
           </form>
         </div>
       </SidebarGroup>
-      
+
       <SidebarGroup>
         <SidebarGroupLabel>Overview</SidebarGroupLabel>
         <SidebarMenu>
@@ -46,7 +43,7 @@ const DashboardSidebarNav = () => {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      
+
       <SidebarGroup>
         <SidebarGroupLabel>Trading Bots</SidebarGroupLabel>
         <SidebarMenu>
@@ -66,17 +63,9 @@ const DashboardSidebarNav = () => {
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Invest in Managed Bots">
-              <a href="/dashboard/invest-in-bot">
-                <TrendingUp />
-                <span>Invest in Bots</span>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      
+
       <SidebarGroup>
         <SidebarGroupLabel>Management</SidebarGroupLabel>
         <SidebarMenu>
@@ -88,14 +77,17 @@ const DashboardSidebarNav = () => {
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Analytics">
-              <a href="/dashboard/analytics">
-                <LineChart />
-                <span>Analytics</span>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          {/* Staff-only: /analytics endpoints require IsAdminUser. */}
+          {isStaff && (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip="Analytics">
+                <a href="/dashboard/analytics">
+                  <LineChart />
+                  <span>Analytics</span>
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
           <SidebarMenuItem>
             <SidebarMenuButton asChild tooltip="Withdrawals">
               <a href="/dashboard/withdrawals">
@@ -104,30 +96,49 @@ const DashboardSidebarNav = () => {
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarGroup>
-      
-      <SidebarGroup>
-        <SidebarGroupLabel>Account</SidebarGroupLabel>
-        <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Settings">
-              <a href="/dashboard/settings">
-                <Settings />
-                <span>Settings</span>
+            <SidebarMenuButton asChild tooltip="Referrals">
+              <a href="/dashboard/referrals">
+                <Users />
+                <span>Referrals</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Help & Support">
-              <a href="/dashboard/support">
-                <HelpCircle />
-                <span>Help & Support</span>
+            <SidebarMenuButton asChild tooltip="Orders">
+              <a href="/dashboard/orders">
+                <FileText />
+                <span>Orders</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Subscriptions">
+              <a href="/dashboard/subscriptions">
+                <CreditCard />
+                <span>Subscriptions</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Payments">
+              <a href="/dashboard/payments">
+                <DollarSign />
+                <span>Payments</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Quantum AI">
+              <a href="/dashboard/quantum-ai">
+                <Sparkles />
+                <span>Quantum AI</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
+
       {isStaff && (
         <SidebarGroup>
           <SidebarGroupLabel>Admin</SidebarGroupLabel>
@@ -135,7 +146,10 @@ const DashboardSidebarNav = () => {
             {adminLinks.map(({ href, label, Icon }) => (
               <SidebarMenuItem key={href}>
                 <SidebarMenuButton asChild tooltip={label}>
-                  <a href={href}><Icon /><span>{label}</span></a>
+                  <a href={href}>
+                    <Icon />
+                    <span>{label}</span>
+                  </a>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}

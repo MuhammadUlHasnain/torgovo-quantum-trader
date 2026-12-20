@@ -9,10 +9,14 @@ import { ArrowLeft, Play, Square, Loader2, Webhook, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { botsApi, asList } from "@/lib/services";
 import { errorMessage } from "@/lib/api";
-import type { Order } from "@/types/api";
+import { useBotSocket } from "@/hooks/useBotSocket";
+import type { GridBot, MartingaleBot, Order, SignalBot } from "@/types/api";
 
 const KINDS = ["signal", "grid", "martingale"] as const;
 type Kind = (typeof KINDS)[number];
+// Each bot kind owns different fields; intersect the Partial views so one
+// layout can read any kind's keys without unsafe casts or per-kind branches.
+type BotView = Partial<SignalBot & GridBot & MartingaleBot> & { is_running?: boolean };
 
 const statusColor = (s: string) => {
   switch (s) {
@@ -29,11 +33,14 @@ const BotDetail = () => {
   const queryClient = useQueryClient();
 
   const detailFn = k === "signal" ? botsApi.signalBot : k === "grid" ? botsApi.gridBot : botsApi.martingaleBot;
-  const { data: bot, isLoading } = useQuery({
+  // detailFn narrows to a union per `kind`, so pin the generic explicitly.
+  const { data: bot, isLoading } = useQuery<SignalBot | GridBot | MartingaleBot>({
     queryKey: ["bot", k, id],
     queryFn: () => detailFn(id),
-    refetchInterval: 5000, // polling per §12 — bot status has no WS push
+    refetchInterval: 5000, // grid/martingale have no push channel; signal bots also stream below
   });
+  // Signal bots have a Channels consumer (ws/bot/<id>/); grid/martingale do not.
+  const socket = useBotSocket(id, k === "signal");
 
   const ordersFilterKey = `${k}_bot`;
   const { data: ordersRaw } = useQuery({
@@ -44,11 +51,20 @@ const BotDetail = () => {
   });
   const orders: Order[] = useMemo(() => asList<Order>(ordersRaw).slice(0, 25), [ordersRaw]);
 
+  // Permissive read-only view of whichever bot kind came back.
+  const b: BotView = (bot ?? {}) as BotView;
+
   const [busy, setBusy] = React.useState(false);
   const toggle = async () => {
-    const running = (bot as any)?.is_running || (bot as any)?.status === "running";
+    const running = b.is_running || b.status === "running";
     setBusy(true);
     try {
+      if (k === "signal") {
+        const r = await botsApi.toggleSignalBotActive(id);
+        toast.success(r.is_active ? "Signal bot activated" : "Signal bot deactivated");
+        queryClient.invalidateQueries({ queryKey: ["bot", k, id] });
+        return;
+      }
       if (k === "grid") await (running ? botsApi.gridStop(id) : botsApi.gridStart(id));
       else await (running ? botsApi.martingaleStop(id) : botsApi.martingaleStart(id));
       toast.success(running ? "Bot stopped" : "Bot started");
@@ -81,7 +97,6 @@ const BotDetail = () => {
     );
   }
 
-  const b = bot as any;
   const running = b.is_running || b.status === "running";
   const isSignal = k === "signal";
   const pnl = parseFloat(b.total_profit_loss || "0");
@@ -90,18 +105,18 @@ const BotDetail = () => {
     ["Exchange", b.exchange_name || b.exchange || "—"],
     ["Trading pair", b.trading_pair || "—"],
     ...(isSignal
-      ? [
+      ? ([
           ["Default amount", `${b.default_amount ?? "—"} USDT`],
           ["Webhook ID", b.webhook_id ?? "—"],
-        ]
-      : [
+        ] as [string, string][])
+      : ([
           ["Base order amount", `${b.base_amount ?? "—"} USDT`],
           ["Levels", `${b.against_levels ?? "—"} buy / ${b.favor_levels ?? "—"} sell`],
           ["Level spacing", `${b.level_spacing_percent ?? "—"}%`],
           ...(k === "martingale" ? [["Multiplier", String(b.multiplier_factor ?? "—")]] : []),
           ["Take profit", b.take_profit_percent != null ? `${b.take_profit_percent}%` : "—"],
           ["Stop loss", b.stop_loss_percent != null ? `${b.stop_loss_percent}%` : "—"],
-        ]),
+        ] as [string, string][])),
     ["Total trades", String(b.total_trades ?? 0)],
     ["Successful trades", String(b.successful_trades ?? 0)],
     ["Created", b.created_at ? new Date(b.created_at).toLocaleString() : "—"],
@@ -127,17 +142,21 @@ const BotDetail = () => {
               </Badge>
             </div>
             <p className="text-muted-foreground">
-              {k === "grid" ? "Grid bot" : k === "martingale" ? "Martingale bot" : "Signal bot"} · auto-refreshing every 5s
+              {k === "grid" ? "Grid bot" : k === "martingale" ? "Martingale bot" : "Signal bot"} ·{" "}
+              {isSignal ? "live stream + 5s refresh" : "auto-refreshing every 5s"}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {!isSignal && (
-            <Button onClick={toggle} disabled={busy}>
-              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : running ? <Square className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
-              {running ? "Stop Bot" : "Start Bot"}
-            </Button>
+          {isSignal && (
+            <Badge variant="outline" className={socket.state === "open" ? "border-green-500/40 text-green-500" : "text-muted-foreground"}>
+              {socket.state === "open" ? "Live" : socket.state === "connecting" ? "Connecting…" : "Offline"}
+            </Badge>
           )}
+          <Button onClick={toggle} disabled={busy}>
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : running ? <Square className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
+            {isSignal ? (b.is_active ? "Deactivate" : "Activate") : running ? "Stop Bot" : "Start Bot"}
+          </Button>
         </div>
       </div>
 
@@ -171,6 +190,35 @@ const BotDetail = () => {
           </CardContent>
         </Card>
       </div>
+
+      {isSignal && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Live Feed</CardTitle>
+            <CardDescription>
+              Frames pushed over the bot's WebSocket channel.
+              {socket.state === "closed" && !socket.lastError ? " Reconnecting…" : ""}
+              {socket.lastError ? ` Error: ${socket.lastError}` : ""}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {!socket.lastUpdate ? (
+              <p className="text-sm text-muted-foreground">Waiting for the first frame — nothing pushed since you opened this page.</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {Object.entries(socket.lastUpdate).slice(0, 8).map(([key, value]) => (
+                  <div key={key} className="rounded-md border border-border/60 p-3">
+                    <p className="text-xs capitalize text-muted-foreground">{key.replace(/_/g, " ")}</p>
+                    <p className="truncate font-mono text-sm" title={typeof value === "object" ? JSON.stringify(value) : String(value)}>
+                      {value === null || value === undefined ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-1">

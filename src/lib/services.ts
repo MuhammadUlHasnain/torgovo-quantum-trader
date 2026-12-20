@@ -2,21 +2,26 @@
 // Paths are relative to API_BASE_URL (/api). All HTTP goes through src/lib/api.ts.
 import { api } from "./api";
 import { clearAuthToken, getRefreshToken, setTokens } from "./authToken";
+import { normalizeOrderPage } from "./orders";
 import type {
-  AdminDashboardStats, AdminSendEmailRequest, AdminUser, BillingCycle, BotSubscription,
-  BotUsage, CreateCredentialsRequest, CreatePaymentCodeRequest, DeactivateResponse, Exchange,
-  ExchangeCredentials, ExchangeListResponse, ExchangeSymbolsResponse, InvestorDeposit,
-  LoginRequest, LoginResponse, MySubscriptionResponse, Order, PaginatedResponse, PaymentCode,
-  PaymentCoin, PlanListResponse, PayoutRequestRow, RegisterResponse, ReferralStats,
-  RegistrationRequest, SubscriptionPlan, TelegramSubscribeRequest, TwoFactorSetupResponse, User,
-  WithdrawalRequest,
+  AdminBotsOverview, AdminChannel, AdminDashboardStats, AdminSendEmailRequest, AdminTradeLogRow,
+  AdminUser, AnalyticsExchanges, AnalyticsFinancial, AnalyticsTrading, AnalyticsUsers,
+  BillingCycle, BlockchainAddress, BotSubscription,
+  BotPairConfig, BotUsage, ChannelRow, CreateCredentialsRequest, CreatePaymentCodeRequest, DeactivateResponse, Exchange,
+  ExchangeCredentials, ExchangeListResponse, ExchangeSymbolsResponse, GridBot, InvestorDeposit,
+  LoginRequest, LoginResponse, LooseObject, MartingaleBot, MySubscriptionResponse, Order,
+  PaginatedResponse, Position, SignalResultRow, SignalRow, TradingPair, TradingStatus,
+  PaymentCode, PaymentCoin, PaymentTransaction, PlanListResponse, PayoutRequestRow,
+  QuantumLock, QuantumWithdrawalRequest, RegisterResponse, ReferralStats, SignalBot,
+  RegistrationRequest, StrategyConfig, SubscriptionPlan, TechnicalIndicatorRow,
+  TelegramSubscribeRequest, TwoFactorSetupResponse, User, UserBalance, WithdrawalRequest,
 } from "@/types/api";
 
 /** Lists may come paginated or as a plain array — normalize. */
 export function asList<T>(data: PaginatedResponse<T> | T[] | { results?: T[] } | { plans?: T[] } | undefined | null): T[] {
   if (!data) return [];
   if (Array.isArray(data)) return data;
-  const d = data as any;
+  const d = data as { results?: T[]; plans?: T[] };
   return d.results ?? d.plans ?? [];
 }
 
@@ -53,6 +58,18 @@ export const authApi = {
   me: () => api.get<User>("/auth/user/"),
   updateMe: (body: Partial<User>) => api.patch<User>("/auth/user/", body),
   verifyEmail: () => api.post<{ message: string }>("/auth/verify-email/", {}),
+  // GET /auth/verify-email/<token>/ (apps/authentication/urls.py:19)
+  verifyEmailConfirm: (token: string) =>
+    api.get<{ message: string }>(`/auth/verify-email/${token}/`),
+  // POST /auth/google/ takes { access_token } (GoogleAuthSerializer)
+  async googleAuth(access_token: string) {
+    const r = await api.post<{ user: User; tokens: { access_token: string; refresh_token: string }; message: string }>(
+      "/auth/google/",
+      { access_token }
+    );
+    setTokens(r.tokens.access_token, r.tokens.refresh_token);
+    return r;
+  },
   verifyPhone: (phone_number: string) => api.post<{ message: string }>("/auth/verify-phone/", { phone_number }),
   verifyPhoneConfirm: (code: string, phone_number: string) =>
     api.post<{ message: string }>("/auth/verify-phone/confirm/", { code, phone_number }),
@@ -70,35 +87,53 @@ export const authApi = {
 // ---------- Users (§3) ----------
 export const usersApi = {
   deactivate: (password: string) => api.post<DeactivateResponse>("/users/deactivate/", { password }),
-  exportData: () => api.get<Record<string, any>>("/users/export-data/"),
+  exportData: () => api.get<Record<string, unknown>>("/users/export-data/"),
 };
 
 // ---------- Admin (§3) ----------
 export const adminApi = {
   stats: () => api.get<AdminDashboardStats>("/users/admin/dashboard/stats/"),
   users: (page = 1) => api.get<PaginatedResponse<AdminUser> | AdminUser[]>(`/users/admin/${qs({ page })}`),
-  restrictUser: (id: string, body: Record<string, any> = {}) => api.post(`/users/admin/users/${id}/restrict/`, body),
-  botsOverview: () => api.get<any>("/users/admin/bots/overview/"),
-  tradeLogs: (page = 1) => api.get<any>(`/users/admin/trade-logs/${qs({ page })}`),
+  restrictUser: (id: string, body: Record<string, unknown> = {}) => api.post(`/users/admin/users/${id}/restrict/`, body),
+  botsOverview: () => api.get<AdminBotsOverview>("/users/admin/bots/overview/"),
+  tradeLogs: (page = 1) =>
+    api.get<PaginatedResponse<AdminTradeLogRow> | AdminTradeLogRow[]>(`/users/admin/trade-logs/${qs({ page })}`),
   sendEmail: (body: AdminSendEmailRequest) => api.post("/users/admin/emails/send/", body),
   deposits: () => api.get<PaginatedResponse<InvestorDeposit> | InvestorDeposit[]>("/payments/quantum-deposits/"),
   approveDeposit: (id: string) => api.post(`/payments/admin/deposits/${id}/approve/`),
   rejectDeposit: (id: string, reason?: string) => api.post(`/payments/admin/deposits/${id}/reject/`, reason ? { reason } : {}),
-  processWithdrawal: (body: Record<string, any>) => api.post("/users/admin/withdrawals/process/", body),
+  processWithdrawal: (body: Record<string, unknown>) => api.post("/users/admin/withdrawals/process/", body),
+  createBlockchainAddress: (body: { coin_type: string; blockchain: string; address: string }) =>
+    api.post<{ message: string; address: { id: string; coin_type: string; blockchain: string; address: string } }>(
+      "/users/admin/blockchain-addresses/",
+      body,
+    ),
+  // G5 / FR A7 — referral commission payouts (staff list is capped at 200, unpaginated).
+  payoutRequests: (status: "pending" | "approved" | "rejected" | "all" = "pending") =>
+    api.get<PayoutRequestRow[]>(`/payments/admin/payout-requests/${qs({ status })}`),
+  approvePayoutRequest: (id: string, body: { payout_amount: string | number; notes?: string }) =>
+    api.post<PayoutRequestRow>(`/payments/admin/payout-requests/${id}/approve/`, body),
+  rejectPayoutRequest: (id: string, body: { notes?: string } = {}) =>
+    api.post<PayoutRequestRow>(`/payments/admin/payout-requests/${id}/reject/`, body),
+  adminChannels: () => api.get<PaginatedResponse<AdminChannel> | AdminChannel[]>("/subscriptions/admin/channels/"),
+  createAdminChannel: (body: Record<string, unknown>) => api.post<AdminChannel>("/subscriptions/admin/channels/create/", body),
 };
 
 // ---------- Bots (§5) ----------
 export const botsApi = {
-  signalBots: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/bots/signal-bots/${qs({ page })}`),
-  gridBots: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/bots/grid-bots/${qs({ page })}`),
-  martingaleBots: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/bots/martingale-bots/${qs({ page })}`),
-  signalBot: (id: string) => api.get<any>(`/bots/signal-bots/${id}/`),
-  gridBot: (id: string) => api.get<any>(`/bots/grid-bots/${id}/`),
-  martingaleBot: (id: string) => api.get<any>(`/bots/martingale-bots/${id}/`),
-  createSignalBot: (body: Record<string, any>) => api.post<any>("/bots/signal-bots/", body),
-  createGridBot: (body: Record<string, any>) => api.post<any>("/bots/grid-bots/", body),
-  createMartingaleBot: (body: Record<string, any>) => api.post<any>("/bots/martingale-bots/", body),
+  signalBots: (page = 1) => api.get<PaginatedResponse<SignalBot> | SignalBot[]>(`/bots/signal-bots/${qs({ page })}`),
+  gridBots: (page = 1) => api.get<PaginatedResponse<GridBot> | GridBot[]>(`/bots/grid-bots/${qs({ page })}`),
+  martingaleBots: (page = 1) => api.get<PaginatedResponse<MartingaleBot> | MartingaleBot[]>(`/bots/martingale-bots/${qs({ page })}`),
+  signalBot: (id: string) => api.get<SignalBot>(`/bots/signal-bots/${id}/`),
+  gridBot: (id: string) => api.get<GridBot>(`/bots/grid-bots/${id}/`),
+  martingaleBot: (id: string) => api.get<MartingaleBot>(`/bots/martingale-bots/${id}/`),
+  createSignalBot: (body: Record<string, unknown>) => api.post<SignalBot>("/bots/signal-bots/", body),
+  createGridBot: (body: Record<string, unknown>) => api.post<GridBot>("/bots/grid-bots/", body),
+  createMartingaleBot: (body: Record<string, unknown>) => api.post<MartingaleBot>("/bots/martingale-bots/", body),
   deleteSignalBot: (id: string) => api.delete(`/bots/signal-bots/${id}/`),
+  /** Signal bots have no start/stop action — `is_active` is the only switch. */
+  toggleSignalBotActive: (id: string) =>
+    api.post<{ success: boolean; is_active: boolean; message: string }>(`/bots/signal-bots/${id}/toggle_active/`),
   deleteGridBot: (id: string) => api.delete(`/bots/grid-bots/${id}/`),
   deleteMartingaleBot: (id: string) => api.delete(`/bots/martingale-bots/${id}/`),
   gridStart: (botId: string) => api.post(`/bots/grid/${botId}/start/`),
@@ -106,8 +141,10 @@ export const botsApi = {
   martingaleStart: (botId: string) => api.post(`/bots/martingale/${botId}/start/`),
   martingaleStop: (botId: string) => api.post(`/bots/martingale/${botId}/stop/`),
   /** Bot-order history — filter params passed defensively (model FK names). */
-  orders: (params: Record<string, string | number | undefined> = {}) => api.get<PaginatedResponse<Order> | Order[]>(`/bots/orders/${qs(params)}`),
-  pairConfigs: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/bots/pair-configs/${qs({ page })}`),
+  // Wire keys are mixed-case (Time/Side/Pair/Order_type/Status) — normalize.
+  orders: (params: Record<string, string | number | undefined> = {}) =>
+    api.get<PaginatedResponse<Record<string, unknown>> | Record<string, unknown>[]>(`/bots/orders/${qs(params)}`).then(normalizeOrderPage),
+  pairConfigs: (page = 1) => api.get<PaginatedResponse<BotPairConfig> | BotPairConfig[]>(`/bots/pair-configs/${qs({ page })}`),
 };
 
 // ---------- Trading app (§6.2 — main unified API) ----------
@@ -117,9 +154,12 @@ export const tradingApi = {
   credentials: () => api.get<PaginatedResponse<ExchangeCredentials> | ExchangeCredentials[]>("/trading/credentials/"),
   createCredentials: (body: CreateCredentialsRequest) => api.post<ExchangeCredentials>("/trading/credentials/", body),
   deleteCredentials: (id: string) => api.delete(`/trading/credentials/${id}/`),
-  pairs: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/trading/pairs/${qs({ page })}`),
-  status: () => api.get<any>("/trading/status/"),
-  rates: () => api.get<Record<string, any>>("/trading/rates/"),
+  pairs: (page = 1) => api.get<PaginatedResponse<TradingPair> | TradingPair[]>(`/trading/pairs/${qs({ page })}`),
+  status: () => api.get<TradingStatus>("/trading/status/"),
+  rates: () => api.get<Record<string, unknown>>("/trading/rates/"),
+  /** Read-only admin-authored parameter presets (trading/views.py:129). */
+  strategyConfigs: () =>
+    api.get<PaginatedResponse<StrategyConfig> | StrategyConfig[]>("/trading/strategy-configs/"),
 };
 
 // ---------- Exchanges app (§6.1 — legacy, connect flow) ----------
@@ -128,11 +168,11 @@ export const exchangesApi = {
   credentials: () => api.get<PaginatedResponse<ExchangeCredentials> | ExchangeCredentials[]>("/exchanges/credentials/"),
   createCredentials: (body: CreateCredentialsRequest) => api.post<ExchangeCredentials>("/exchanges/credentials/", body),
   deleteCredentials: (id: string) => api.delete(`/exchanges/credentials/${id}/`),
-  supportedPairs: () => api.get<any>("/exchanges/supported-pairs/"),
-  status: () => api.get<any>("/exchanges/status/"),
+  supportedPairs: () => api.get<LooseObject>("/exchanges/supported-pairs/"),
+  status: () => api.get<LooseObject>("/exchanges/status/"),
   symbols: (name: string) => api.get<ExchangeSymbolsResponse>(`/exchanges/${name}/symbols/`),
-  rates: () => api.get<Record<string, any>>("/exchanges/rates/"),
-  blockchainAddresses: () => api.get<PaginatedResponse<any> | any[]>("/exchanges/blockchain-addresses/"),
+  rates: () => api.get<Record<string, unknown>>("/exchanges/rates/"),
+  blockchainAddresses: () => api.get<PaginatedResponse<BlockchainAddress> | BlockchainAddress[]>("/exchanges/blockchain-addresses/"),
 };
 
 // ---------- Subscriptions & signaling (§4) ----------
@@ -153,28 +193,53 @@ export const subscriptionsApi = {
   },
   telegramMyUsage: () => api.get<BotUsage>("/subscriptions/telegram/my-usage/"),
   botMyUsage: () => api.get<BotUsage>("/subscriptions/bot-my-usage/"),
-  signals: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/subscriptions/signals/${qs({ page })}`),
-  signalResults: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/subscriptions/signal-results/${qs({ page })}`),
-  channels: () => api.get<PaginatedResponse<any> | any[]>("/subscriptions/channels/"),
+  signals: (page = 1) => api.get<PaginatedResponse<SignalRow> | SignalRow[]>(`/subscriptions/signals/${qs({ page })}`),
+  signalResults: (page = 1) => api.get<PaginatedResponse<SignalResultRow> | SignalResultRow[]>(`/subscriptions/signal-results/${qs({ page })}`),
+  channels: () => api.get<PaginatedResponse<ChannelRow> | ChannelRow[]>("/subscriptions/channels/"),
+  // Admin channels (§4)
+  adminChannels: () =>
+    api.get<PaginatedResponse<AdminChannel> | AdminChannel[]>("/subscriptions/admin/channels/"),
+  createAdminChannel: (body: Record<string, unknown>) =>
+    api.post<AdminChannel>("/subscriptions/admin/channels/create/", body),
 };
 
 /** my-subscription/ is always 200 — parse the two shapes defensively (§4). */
 export function parseMySubscription(data: MySubscriptionResponse | undefined | null): BotSubscription | null {
   if (!data) return null;
-  if ("subscription" in (data as any)) return (data as any).subscription ?? null;
+  if ("subscription" in data) return (data as { subscription: BotSubscription | null }).subscription ?? null;
   return data as BotSubscription;
 }
 
 // ---------- Investments & positions (§7) ----------
 export const investmentsApi = {
+  // Capitalized wire keys (Side/Price/Time/Status) — normalize to the model.
   orders: (params: Record<string, string | number | undefined> = {}) =>
-    api.get<PaginatedResponse<Order> | Order[]>(`/investments/orders/${qs(params)}`),
-  positions: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/investments/positions/${qs({ page })}`),
-  balances: () => api.get<PaginatedResponse<any> | any[]>("/investments/balances/"),
-  myOrders: () => api.get<PaginatedResponse<Order> | Order[]>("/investments/users/my-orders/"),
-  profile: () => api.get<any>("/investments/users/profile/"),
-  quantumAiDeposit: (botId: string, body: Record<string, any>) =>
-    api.post<any>(`/investments/bots/quantum-ai/${botId}/deposit/`, body),
+    api.get<PaginatedResponse<Record<string, unknown>> | Record<string, unknown>[]>(`/investments/orders/${qs(params)}`).then(normalizeOrderPage),
+  positions: (page = 1) => api.get<PaginatedResponse<Position> | Position[]>(`/investments/positions/${qs({ page })}`),
+  balances: () => api.get<PaginatedResponse<UserBalance> | UserBalance[]>("/investments/balances/"),
+  myOrders: () =>
+    api.get<PaginatedResponse<Record<string, unknown>> | Record<string, unknown>[]>("/investments/users/my-orders/").then(normalizeOrderPage),
+  profile: () => api.get<LooseObject>("/investments/users/profile/"),
+  /** Indicator snapshots pushed by webhooks; filterable by type/pair/exchange. */
+  technicalIndicators: (params: Record<string, string | number | undefined> = {}) =>
+    api.get<PaginatedResponse<TechnicalIndicatorRow> | TechnicalIndicatorRow[]>(
+      `/investments/technical-indicators/${qs(params)}`,
+    ),
+  quantumAiDeposit: (botId: string, body: Record<string, unknown>) =>
+    api.post<LooseObject>(`/investments/bots/quantum-ai/${botId}/deposit/`, body),
+  // Quantum AI locks (§7)
+  quantumLocks: () => api.get<PaginatedResponse<QuantumLock> | QuantumLock[]>("/investments/bots/quantum-ai/locks/"),
+  createQuantumLock: (body: Record<string, unknown>) =>
+    api.post<QuantumLock>("/investments/bots/quantum-ai/locks/", body),
+  withdrawQuantumLock: (lockId: string, body: Record<string, unknown>) =>
+    api.post<QuantumLock>(`/investments/bots/quantum-ai/locks/${lockId}/withdraw/`, body),
+  creditQuantumLock: (lockId: string, body: Record<string, unknown>) =>
+    api.post<QuantumLock>(`/investments/bots/quantum-ai/locks/${lockId}/credit/`, body),
+  // Quantum AI withdrawal requests (§7)
+  listQuantumWithdrawalRequests: () =>
+    api.get<PaginatedResponse<QuantumWithdrawalRequest> | QuantumWithdrawalRequest[]>("/investments/bots/quantum-ai/withdrawal-requests/"),
+  decideQuantumWithdrawal: (requestId: string, body: Record<string, unknown>) =>
+    api.post<QuantumWithdrawalRequest>(`/investments/bots/quantum-ai/withdrawal-requests/${requestId}/decide/`, body),
 };
 
 // ---------- Payments (§8) ----------
@@ -182,16 +247,17 @@ export const paymentsApi = {
   subscriptionPlans: () => api.get<PaginatedResponse<SubscriptionPlan> | SubscriptionPlan[]>("/payments/subscription-plans/"),
   quantumDeposits: () => api.get<PaginatedResponse<InvestorDeposit> | InvestorDeposit[]>("/payments/quantum-deposits/"),
   withdrawals: (page = 1) => api.get<PaginatedResponse<WithdrawalRequest> | WithdrawalRequest[]>(`/payments/withdrawals/${qs({ page })}`),
-  createWithdrawal: (body: Record<string, any>) => api.post<WithdrawalRequest>("/payments/withdrawals/", body),
-  transactions: (page = 1) => api.get<PaginatedResponse<any> | any[]>(`/payments/transactions/${qs({ page })}`),
-  blockchainAddresses: () => api.get<PaginatedResponse<any> | any[]>("/payments/blockchain-addresses/"),
+  createWithdrawal: (body: Record<string, unknown>) => api.post<WithdrawalRequest>("/payments/withdrawals/", body),
+  transactions: (page = 1) => api.get<PaginatedResponse<PaymentTransaction> | PaymentTransaction[]>(`/payments/transactions/${qs({ page })}`),
+  blockchainAddresses: () => api.get<PaginatedResponse<BlockchainAddress> | BlockchainAddress[]>("/payments/blockchain-addresses/"),
   paymentCoins: () => api.get<{ coins?: PaymentCoin[] } | PaymentCoin[]>("/payments/payment-coins/"),
+  paymentCodes: () => api.get<PaginatedResponse<PaymentCode> | PaymentCode[]>("/payments/payment-codes/"),
   createPaymentCode: (body: CreatePaymentCodeRequest) => api.post<PaymentCode>("/payments/payment-codes/", body),
   paymentCode: (code: string, coinId?: string) =>
     api.get<PaymentCode>(`/payments/payment-codes/${code}/${qs({ coin_id: coinId })}`),
   requotePaymentCode: (code: string, coinId?: string) =>
     api.post<PaymentCode>(`/payments/payment-codes/${code}/quote/`, coinId ? { coin_id: coinId } : {}),
-  submitProof: (code: string, body: Record<string, any>, screenshot?: File | null) => {
+  submitProof: (code: string, body: Record<string, unknown>, screenshot?: File | null) => {
     if (screenshot) {
       const form = new FormData();
       Object.entries(body).forEach(([k, v]) => v !== undefined && v !== null && form.append(k, String(v)));
@@ -201,7 +267,7 @@ export const paymentsApi = {
     return api.post(`/payments/payment-codes/${code}/proof/`, body);
   },
   myBotSubscription: () => api.get<BotSubscription>("/payments/subscriptions/bot/"),
-  createBotSubscription: (body: Record<string, any>) => api.post<BotSubscription>("/payments/subscriptions/bot/create/", body),
+  createBotSubscription: (body: Record<string, unknown>) => api.post<BotSubscription>("/payments/subscriptions/bot/create/", body),
 };
 
 /** payment-coins/ returns either a bare array or {"coins": [...]} — normalize. */
@@ -210,10 +276,21 @@ export function asCoins(data: { coins?: PaymentCoin[] } | PaymentCoin[] | undefi
   return Array.isArray(data) ? data : (data.coins ?? []);
 }
 
+// ---------- Analytics (§10) ----------
+export const analyticsApi = {
+  // `days` is shared by all four endpoints; the backend rejects non-integers
+  // with 400 invalid_days and clamps the value to 1..365.
+  financial: (days?: number) => api.get<AnalyticsFinancial>(`/analytics/financial/${qs({ days })}`),
+  users: (days?: number) => api.get<AnalyticsUsers>(`/analytics/users/${qs({ days })}`),
+  trading: (days?: number) => api.get<AnalyticsTrading>(`/analytics/trading/${qs({ days })}`),
+  exchanges: (days?: number) => api.get<AnalyticsExchanges>(`/analytics/exchanges/${qs({ days })}`),
+};
+
 // ---------- Referrals (§9) ----------
 export const referralsApi = {
   myStats: () => api.get<ReferralStats>("/referrals/my-stats/"),
-  apply: (code: string) => api.post<{ message: string; referrer: string }>("/referrals/apply/", { code }),
+  // Backend serializer field is `referral_code` (views.py:24), not `code`.
+  apply: (code: string) => api.post<{ message: string; referrer: string }>("/referrals/apply/", { referral_code: code }),
   payoutRequests: () => api.get<{ payout_requests: PayoutRequestRow[] } | PayoutRequestRow[]>("/referrals/payout-requests/"),
   requestPayout: (amount: string) => api.post<PayoutRequestRow>("/referrals/payout-requests/", { amount }),
 };

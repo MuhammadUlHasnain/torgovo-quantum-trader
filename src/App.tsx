@@ -33,16 +33,23 @@ import Analytics from "./pages/dashboard/Analytics";
 import ScrollToTop from "./components/layout/ScrollToTop";
 import CreateBot from "./pages/dashboard/CreateBot";
 import Support from "./pages/dashboard/Support";
-import InvestInBot from "./pages/dashboard/InvestInBot";
 import CreateSignalBot from "./pages/dashboard/CreateSignalBot";
 import Withdrawals from "./pages/dashboard/Withdrawals";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import AdminRoute from "./components/auth/AdminRoute";
 import { AuthProvider } from "./contexts/AuthContext";
 import ForgotPassword from "./pages/auth/ForgotPassword";
-import { AdminDashboard, AdminUsers, AdminBots, AdminTradeLogs, AdminDeposits, AdminEmails } from "./pages/dashboard/admin/AdminPages";
+import { AdminDashboard, AdminUsers, AdminBots, AdminTradeLogs, AdminDeposits, AdminEmails, AdminChannels, AdminPayouts } from "./pages/dashboard/admin/AdminPages";
 import CustomCursor from "./components/effects/CustomCursor";
 import ScrollReveal from "./components/effects/ScrollReveal";
+import Referrals from "./pages/dashboard/Referrals";
+import Transactions from "./pages/dashboard/Transactions";
+import Orders from "./pages/dashboard/Orders";
+import Subscriptions from "./pages/dashboard/Subscriptions";
+import Payments from "./pages/dashboard/Payments";
+import QuantumAI from "./pages/dashboard/QuantumAI";
+import VerifyEmail from "./pages/auth/VerifyEmail";
+import VerifyPhone from "./pages/auth/VerifyPhone";
 
 const queryClient = new QueryClient();
 
@@ -78,6 +85,8 @@ const App = () => (
             <Route path="/auth/login" element={<Login />} />
             <Route path="/auth/signup" element={<Signup />} />
             <Route path="/auth/forgot-password" element={<ForgotPassword />} />
+            <Route path="/auth/verify-email" element={<VerifyEmail />} />
+            <Route path="/auth/verify-phone" element={<VerifyPhone />} />
             
             <Route element={<ProtectedRoute />}>
               <Route path="/dashboard" element={<DashboardLayout />}>
@@ -85,13 +94,21 @@ const App = () => (
                 <Route path="bots" element={<BotManagement />} />
                 <Route path="exchanges" element={<ExchangeConnections />} />
                 <Route path="settings" element={<UserSettings />} />
-                <Route path="analytics" element={<Analytics />} />
+                {/* Analytics API is IsAdminUser-only — gate the page the same way. */}
+                <Route path="analytics" element={<AdminRoute />}>
+                  <Route index element={<Analytics />} />
+                </Route>
                 <Route path="create-bot" element={<CreateBot />} />
                 <Route path="support" element={<Support />} />
-                <Route path="invest-in-bot" element={<InvestInBot />} />
                 <Route path="create-signal-bot" element={<CreateSignalBot />} />
                 <Route path="create-custom-bot" element={<CreateSignalBot />} />
                 <Route path="withdrawals" element={<Withdrawals />} />
+<Route path="referrals" element={<Referrals />} />
+<Route path="transactions" element={<Transactions />} />
+<Route path="orders" element={<Orders />} />
+                <Route path="subscriptions" element={<Subscriptions />} />
+                <Route path="payments" element={<Payments />} />
+                <Route path="quantum-ai" element={<QuantumAI />} />
                 <Route path="admin" element={<AdminRoute />}>
                   <Route index element={<AdminDashboard />} />
                   <Route path="users" element={<AdminUsers />} />
@@ -99,6 +116,8 @@ const App = () => (
                   <Route path="trade-logs" element={<AdminTradeLogs />} />
                   <Route path="deposits" element={<AdminDeposits />} />
                   <Route path="emails" element={<AdminEmails />} />
+                  <Route path="channels" element={<AdminChannels />} />
+                  <Route path="payouts" element={<AdminPayouts />} />
                 </Route>
               </Route>
             </Route>

@@ -1,7 +1,17 @@
 import { clearAuthToken, getAuthToken, getRefreshToken, setTokens } from "./authToken";
 
-export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || "http://localhost:8600/api";
-export const WS_BASE_URL = (import.meta as any).env?.VITE_WS_URL || "ws://localhost:8600/ws";
+type ViteEnv = { env?: { VITE_API_URL?: string; VITE_WS_URL?: string } };
+
+/** Same-origin by default: Vite proxies /api and /ws to Django (vite.config.ts). */
+export const API_BASE_URL = (import.meta as unknown as ViteEnv).env?.VITE_API_URL || "/api";
+
+function defaultWsBase(): string {
+  if (typeof window === "undefined") return "ws://localhost:8600/ws";
+  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${scheme}://${window.location.host}/ws`;
+}
+
+export const WS_BASE_URL = (import.meta as unknown as ViteEnv).env?.VITE_WS_URL || defaultWsBase();
 
 export const LOGIN_PATH = "/auth/login";
 
@@ -10,8 +20,8 @@ export class ApiError extends Error {
   status: number;
   code?: string;
   fieldErrors?: Record<string, string[]>;
-  details?: any;
-  constructor(status: number, message: string, code?: string, fieldErrors?: Record<string, string[]>, details?: any) {
+  details?: unknown;
+  constructor(status: number, message: string, code?: string, fieldErrors?: Record<string, string[]>, details?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -22,13 +32,21 @@ export class ApiError extends Error {
 }
 
 /** Parses all three error shapes: envelope, auth-shaped object, legacy flat string. */
-export function parseApiError(status: number, body: any): ApiError {
-  const e = body?.error;
+export function parseApiError(status: number, body: unknown): ApiError {
+  const b = body as Record<string, unknown> | null | undefined;
+  const e = b?.error;
   if (typeof e === "string") return new ApiError(status, e);
   if (e && typeof e === "object") {
-    return new ApiError(status, e.message || `Request failed (${status})`, e.code, e.field_errors, e.details);
+    const eo = e as Record<string, unknown>;
+    return new ApiError(
+      status,
+      (typeof eo.message === "string" && eo.message) || `Request failed (${status})`,
+      typeof eo.code === "string" ? eo.code : undefined,
+      eo.field_errors as Record<string, string[]> | undefined,
+      eo.details,
+    );
   }
-  if (typeof body?.message === "string") return new ApiError(status, body.message);
+  if (typeof b?.message === "string") return new ApiError(status, b.message);
   return new ApiError(status, `Request failed (${status})`);
 }
 
@@ -73,7 +91,7 @@ function forceLogin() {
 class ApiClient {
   constructor(private baseURL: string) {}
 
-  private async request<T>(method: Method, endpoint: string, data?: any, retried = false): Promise<T> {
+  private async request<T>(method: Method, endpoint: string, data?: unknown, retried = false): Promise<T> {
     const isForm = typeof FormData !== "undefined" && data instanceof FormData;
     const token = getAuthToken();
     const headers: Record<string, string> = {};
@@ -83,7 +101,7 @@ class ApiClient {
     const res = await fetch(`${this.baseURL}${endpoint}`, {
       method,
       headers,
-      body: data === undefined ? undefined : isForm ? data : JSON.stringify(data),
+      body: data === undefined ? undefined : isForm ? (data as BodyInit) : JSON.stringify(data),
     });
 
     if (res.status === 401 && token && !retried && !endpoint.startsWith("/auth/refresh-token")) {
@@ -102,9 +120,9 @@ class ApiClient {
   }
 
   get<T>(endpoint: string) { return this.request<T>("GET", endpoint); }
-  post<T>(endpoint: string, data?: any) { return this.request<T>("POST", endpoint, data); }
-  put<T>(endpoint: string, data?: any) { return this.request<T>("PUT", endpoint, data); }
-  patch<T>(endpoint: string, data?: any) { return this.request<T>("PATCH", endpoint, data); }
+  post<T>(endpoint: string, data?: unknown) { return this.request<T>("POST", endpoint, data); }
+  put<T>(endpoint: string, data?: unknown) { return this.request<T>("PUT", endpoint, data); }
+  patch<T>(endpoint: string, data?: unknown) { return this.request<T>("PATCH", endpoint, data); }
   delete<T>(endpoint: string) { return this.request<T>("DELETE", endpoint); }
 }
 

@@ -215,8 +215,6 @@ export function useCharacterReveal() {
     if (prefersReducedMotion() || !ref.current) return;
     const el = ref.current;
 
-    // Split text into spans
-    const text = el.textContent || "";
     // Preserve existing HTML structure - work with direct children
     const html = el.innerHTML;
 

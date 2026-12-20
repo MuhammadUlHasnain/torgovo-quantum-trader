@@ -3,126 +3,82 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { DollarSign, Clock, CheckCircle, XCircle, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-
-// Mock data for investments
-const mockInvestments = [
-  {
-    id: 1,
-    bot_name: "Grid Trading Bot",
-    bot_type: "grid",
-    amount: "1000",
-    current_value: "1125.50",
-    profit_loss: "125.50",
-    profit_loss_percentage: "12.55",
-    status: "active",
-  },
-  {
-    id: 2,
-    bot_name: "Martingale Bot",
-    bot_type: "martingale",
-    amount: "2000",
-    current_value: "2305.00",
-    profit_loss: "305.00",
-    profit_loss_percentage: "15.25",
-    status: "active",
-  },
-  {
-    id: 3,
-    bot_name: "AI Grid Bot",
-    bot_type: "ai_grid",
-    amount: "5000",
-    current_value: "5935.00",
-    profit_loss: "935.00",
-    profit_loss_percentage: "18.70",
-    status: "active",
-  },
-];
-
-// Mock withdrawal requests
-const mockWithdrawals = [
-  {
-    id: 1,
-    investment_id: 1,
-    bot_name: "Grid Trading Bot",
-    amount: "500.00",
-    status: "pending",
-    requested_at: "2025-01-10T10:30:00Z",
-  },
-  {
-    id: 2,
-    investment_id: 2,
-    bot_name: "Martingale Bot",
-    amount: "1000.00",
-    status: "completed",
-    requested_at: "2025-01-08T14:20:00Z",
-    processed_at: "2025-01-09T09:15:00Z",
-  },
-  {
-    id: 3,
-    investment_id: 1,
-    bot_name: "Grid Trading Bot",
-    amount: "200.00",
-    status: "rejected",
-    requested_at: "2025-01-05T16:45:00Z",
-    processed_at: "2025-01-06T11:30:00Z",
-    rejection_reason: "Minimum holding period not met",
-  },
-];
+import { paymentsApi, investmentsApi, asList } from "@/lib/services";
+import { errorMessage } from "@/lib/api";
+import { useQuery } from "@tanstack/react-query";
 
 const Withdrawals = () => {
-  const [selectedInvestment, setSelectedInvestment] = useState<string>("");
   const [withdrawalAmount, setWithdrawalAmount] = useState("");
+  const [toAddress, setToAddress] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const withdrawalsQuery = useQuery({
+    queryKey: ["withdrawals"],
+    queryFn: () => paymentsApi.withdrawals(),
+  });
+
+  const ordersQuery = useQuery({
+    queryKey: ["my-orders"],
+    queryFn: () => investmentsApi.myOrders(),
+  });
+
+  const withdrawals = asList(withdrawalsQuery.data);
+  const orders = asList(ordersQuery.data);
+
+  const loading = withdrawalsQuery.isLoading || ordersQuery.isLoading;
 
   const handleSubmitWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!selectedInvestment || !withdrawalAmount) {
+    if (!withdrawalAmount || !toAddress.trim() || !twoFactorCode.trim()) {
       toast.error("Please fill in all fields");
       return;
     }
 
-    const investment = mockInvestments.find(inv => inv.id.toString() === selectedInvestment);
-    if (!investment) return;
-
     const amount = parseFloat(withdrawalAmount);
-    const available = parseFloat(investment.current_value);
-
-    if (amount > available) {
-      toast.error("Withdrawal amount exceeds available balance");
-      return;
-    }
-
     if (amount < 50) {
       toast.error("Minimum withdrawal amount is $50");
       return;
     }
 
     setIsSubmitting(true);
-
-    // Simulate API call
-    setTimeout(() => {
+    try {
+      await paymentsApi.createWithdrawal({
+        amount: withdrawalAmount,
+        currency: "USDT",
+        blockchain: "TRC20",
+        to_address: toAddress.trim(),
+        two_factor_code: twoFactorCode.trim(),
+      });
       toast.success("Withdrawal request submitted successfully! It will be processed within 24-48 hours.");
-      setIsSubmitting(false);
       setIsDialogOpen(false);
-      setSelectedInvestment("");
       setWithdrawalAmount("");
-    }, 1500);
+      setToAddress("");
+      setTwoFactorCode("");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case 'pending':
+      case "pending":
         return <Clock className="h-4 w-4" />;
-      case 'completed':
+      case "completed":
         return <CheckCircle className="h-4 w-4" />;
-      case 'rejected':
+      case "rejected":
+        return <XCircle className="h-4 w-4" />;
+      case "processing":
+        return <Clock className="h-4 w-4" />;
+      case "cancelled":
         return <XCircle className="h-4 w-4" />;
       default:
         return <AlertCircle className="h-4 w-4" />;
@@ -131,12 +87,16 @@ const Withdrawals = () => {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'pending':
+      case "pending":
         return "bg-yellow-500/10 text-yellow-500 border-yellow-500/20";
-      case 'completed':
+      case "completed":
         return "bg-green-500/10 text-green-500 border-green-500/20";
-      case 'rejected':
+      case "rejected":
         return "bg-red-500/10 text-red-500 border-red-500/20";
+      case "processing":
+        return "bg-blue-500/10 text-blue-500 border-blue-500/20";
+      case "cancelled":
+        return "bg-gray-500/10 text-gray-500 border-gray-500/20";
       default:
         return "bg-muted text-muted-foreground";
     }
@@ -151,10 +111,10 @@ const Withdrawals = () => {
             Request withdrawals from your managed bot investments
           </p>
         </div>
-        
+
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button className="bg-accent-primary hover:bg-accent-primary/90">
+            <Button className="bg-accent-primary hover:bg-accent-primary/90" disabled={isSubmitting}>
               <DollarSign className="mr-2 h-4 w-4" />
               Request Withdrawal
             </Button>
@@ -168,65 +128,51 @@ const Withdrawals = () => {
             </DialogHeader>
             <form onSubmit={handleSubmitWithdrawal} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="investment">Select Investment</Label>
-                <Select value={selectedInvestment} onValueChange={setSelectedInvestment} required>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choose investment" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {mockInvestments.map((inv) => (
-                      <SelectItem key={inv.id} value={inv.id.toString()}>
-                        {inv.bot_name} - Available: ${inv.current_value}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="to_address">Destination Address (USDT / TRC20)</Label>
+                <Input
+                  id="to_address"
+                  placeholder="Your TRC20 wallet address"
+                  value={toAddress}
+                  onChange={(e) => setToAddress(e.target.value)}
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  Funds will be sent to this address. Double-check it before submitting.
+                </p>
               </div>
 
-              {selectedInvestment && (
-                <>
-                  <div className="p-4 rounded-md bg-muted space-y-2">
-                    {(() => {
-                      const inv = mockInvestments.find(i => i.id.toString() === selectedInvestment);
-                      return inv ? (
-                        <>
-                          <div className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">Initial Investment:</span>
-                            <span className="font-medium">${inv.amount}</span>
-                          </div>
-                          <div className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">Current Value:</span>
-                            <span className="font-medium">${inv.current_value}</span>
-                          </div>
-                          <div className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">Profit/Loss:</span>
-                            <span className="font-medium text-green-500">
-                              +${inv.profit_loss} ({inv.profit_loss_percentage}%)
-                            </span>
-                          </div>
-                        </>
-                      ) : null;
-                    })()}
-                  </div>
+              <div className="space-y-2">
+                <Label htmlFor="two_factor_code">2FA Code</Label>
+                <Input
+                  id="two_factor_code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="Authenticator / SMS code"
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  Required for every withdrawal. Enable 2FA in settings if you haven't already.
+                </p>
+              </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="amount">Withdrawal Amount ($)</Label>
-                    <Input
-                      id="amount"
-                      type="number"
-                      placeholder="Minimum: $50"
-                      value={withdrawalAmount}
-                      onChange={(e) => setWithdrawalAmount(e.target.value)}
-                      min="50"
-                      step="0.01"
-                      required
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Minimum withdrawal amount is $50
-                    </p>
-                  </div>
-                </>
-              )}
+              <div className="space-y-2">
+                <Label htmlFor="amount">Withdrawal Amount ($)</Label>
+                <Input
+                  id="amount"
+                  type="number"
+                  placeholder="Minimum: $50"
+                  value={withdrawalAmount}
+                  onChange={(e) => setWithdrawalAmount(e.target.value)}
+                  min="50"
+                  step="0.01"
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  Minimum withdrawal amount is $50
+                </p>
+              </div>
 
               <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-md p-3">
                 <p className="text-xs text-yellow-600 dark:text-yellow-500">
@@ -248,7 +194,7 @@ const Withdrawals = () => {
                 <Button
                   type="submit"
                   className="flex-1 bg-accent-primary hover:bg-accent-primary/90"
-                  disabled={isSubmitting || !selectedInvestment}
+                  disabled={isSubmitting}
                 >
                   {isSubmitting ? "Submitting..." : "Submit Request"}
                 </Button>
@@ -258,92 +204,115 @@ const Withdrawals = () => {
         </Dialog>
       </div>
 
-      {/* Active Investments */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Active Investments</CardTitle>
-          <CardDescription>
-            Your current managed bot investments
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            {mockInvestments.map((investment) => (
-              <div
-                key={investment.id}
-                className="flex flex-col md:flex-row md:items-center justify-between p-4 rounded-md border bg-card hover:bg-muted/50 transition-colors"
-              >
-                <div className="space-y-1">
-                  <h4 className="font-medium">{investment.bot_name}</h4>
-                  <p className="text-sm text-muted-foreground">
-                    Initial: ${investment.amount}
-                  </p>
-                </div>
-                <div className="flex flex-col md:flex-row md:items-center gap-4 mt-2 md:mt-0">
-                  <div className="text-right">
-                    <p className="text-sm text-muted-foreground">Current Value</p>
-                    <p className="text-lg font-semibold">${investment.current_value}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm text-muted-foreground">Profit/Loss</p>
-                    <p className="text-lg font-semibold text-green-500">
-                      +${investment.profit_loss} ({investment.profit_loss_percentage}%)
-                    </p>
-                  </div>
-                </div>
+      {loading ? (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Card key={i} className="glass-card">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">Loading...</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="h-20 w-full bg-muted/20 rounded animate-pulse" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <>
+          {/* Active Investments (Orders) */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Active Orders</CardTitle>
+              <CardDescription>
+                Your recent trading orders
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {orders.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">No orders found.</p>
+                ) : (
+                  <table className="w-full caption-bottom text-sm">
+                    <thead>
+                      <tr className="border-b bg-muted/40">
+                        <th className="h-10 px-4 text-left font-medium">Pair</th>
+                        <th className="h-10 px-4 text-left font-medium">Side</th>
+                        <th className="h-10 px-4 text-left font-medium">Quantity</th>
+                        <th className="h-10 px-4 text-left font-medium">Price</th>
+                        <th className="h-10 px-4 text-left font-medium">Status</th>
+                        <th className="h-10 px-4 text-left font-medium">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orders.map((order) => (
+                        <tr key={order.id} className="border-b transition-colors hover:bg-muted/50">
+                          <td className="p-4 align-middle">{order.pair || "—"}</td>
+                          <td className="p-4 align-middle">{order.side || "—"}</td>
+                          <td className="p-4 align-middle">{order.quantity || "—"}</td>
+                          <td className="p-4 align-middle">{order.price || "—"}</td>
+                          <td className="p-4 align-middle">
+                            <Badge variant={order.status === "executed" ? "default" : order.status === "cancelled" ? "destructive" : "secondary"}>
+                              {order.status}
+                            </Badge>
+                          </td>
+                          <td className="p-4 align-middle">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
 
-      {/* Withdrawal History */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Withdrawal History</CardTitle>
-          <CardDescription>
-            Your recent withdrawal requests and their status
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            {mockWithdrawals.map((withdrawal) => (
-              <div
-                key={withdrawal.id}
-                className="flex flex-col md:flex-row md:items-center justify-between p-4 rounded-md border bg-card"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-medium">{withdrawal.bot_name}</h4>
-                    <Badge className={getStatusColor(withdrawal.status)}>
-                      <span className="flex items-center gap-1">
-                        {getStatusIcon(withdrawal.status)}
-                        {withdrawal.status}
-                      </span>
-                    </Badge>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    Requested: {new Date(withdrawal.requested_at).toLocaleDateString()}
-                  </p>
-                  {withdrawal.processed_at && (
-                    <p className="text-sm text-muted-foreground">
-                      Processed: {new Date(withdrawal.processed_at).toLocaleDateString()}
-                    </p>
-                  )}
-                  {withdrawal.rejection_reason && (
-                    <p className="text-sm text-red-500">
-                      Reason: {withdrawal.rejection_reason}
-                    </p>
-                  )}
-                </div>
-                <div className="text-right mt-2 md:mt-0">
-                  <p className="text-lg font-semibold">${withdrawal.amount}</p>
-                </div>
+          {/* Withdrawal History */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Withdrawal History</CardTitle>
+              <CardDescription>
+                Your recent withdrawal requests and their status
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {withdrawals.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">No withdrawal requests found.</p>
+                ) : (
+                  <table className="w-full caption-bottom text-sm">
+                    <thead>
+                      <tr className="border-b bg-muted/40">
+                        <th className="h-10 px-4 text-left font-medium">Amount</th>
+                        <th className="h-10 px-4 text-left font-medium">Currency</th>
+                        <th className="h-10 px-4 text-left font-medium">Blockchain</th>
+                        <th className="h-10 px-4 text-left font-medium">Status</th>
+                        <th className="h-10 px-4 text-left font-medium">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {withdrawals.map((w) => (
+                        <tr key={w.id} className="border-b transition-colors hover:bg-muted/50">
+                          <td className="p-4 align-middle">{w.amount || "—"}</td>
+                          <td className="p-4 align-middle">{w.currency || "—"}</td>
+                          <td className="p-4 align-middle">{w.blockchain || "—"}</td>
+                          <td className="p-4 align-middle">
+                            <Badge variant="outline" className={getStatusColor(w.status || "")}>
+                              <span className="flex items-center gap-1">
+                                {getStatusIcon(w.status || "")}
+                                {w.status}
+                              </span>
+                            </Badge>
+                          </td>
+                          <td className="p-4 align-middle">{w.created_at ? new Date(w.created_at).toLocaleDateString() : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 };

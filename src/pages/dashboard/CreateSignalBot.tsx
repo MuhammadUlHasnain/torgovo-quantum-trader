@@ -10,12 +10,15 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Copy, CheckCircle2, AlertCircle, ArrowLeft, Eye, EyeOff, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
+import { botsApi, exchangesApi } from "@/lib/services";
+import { errorMessage } from "@/lib/api";
 
 const CreateSignalBot = () => {
   const navigate = useNavigate();
   const [botType, setBotType] = useState<'spot' | 'futures'>('spot');
   const [botName, setBotName] = useState("");
   const [exchange, setExchange] = useState<string>("");
+  const [tradingPair, setTradingPair] = useState("");
   const [tradingMode, setTradingMode] = useState<'demo' | 'real'>('demo');
   const [tradeAmountType, setTradeAmountType] = useState<'percentage' | 'fixed'>('percentage');
   const [tradeAmountValue, setTradeAmountValue] = useState("");
@@ -23,50 +26,63 @@ const CreateSignalBot = () => {
   const [apiSecret, setApiSecret] = useState("");
   const [showApiSecret, setShowApiSecret] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
-  const [createdBot, setCreatedBot] = useState<any>(null);
+  // API model plus the wire-only extras the create response carries but
+  // src/types/api.ts does not declare yet (bot_id, webhook_message, market_type).
+  const [createdBot, setCreatedBot] = useState<{
+    bot_name: string;
+    bot_id: string;
+    webhook_url: string;
+    webhook_message: Record<string, unknown>;
+    exchange_name: string;
+    market_type: string;
+    trading_pair: string;
+    default_amount: string;
+  } | null>(null);
 
-  const exchanges = ['binance', 'bybit', 'mexc', 'okx', 'kucoin', 'bitget'];
+  // Backend ExchangeCredentials.EXCHANGE_CHOICES (crypto subset; alpaca/coinbase
+  // omitted — not in the original SIC form).
+  const exchanges = ['binance', 'bybit', 'okx', 'mexc'];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!botName || !exchange || !apiKey || !apiSecret || !tradeAmountValue) {
+    if (!botName || !exchange || !apiKey || !apiSecret || !tradeAmountValue || !tradingPair) {
       toast.error("Please fill in all required fields");
+      return;
+    }
+    // Backend validator: trading_pair must be "BASE/QUOTE"
+    if (!/^[A-Za-z0-9]+\/[A-Za-z0-9]+$/.test(tradingPair.trim())) {
+      toast.error("Trading pair must be in BASE/QUOTE format (e.g. BTC/USDT)");
       return;
     }
 
     setIsCreating(true);
-
-    // Simulate API call
-    setTimeout(() => {
-      const systemId = `${Math.random().toString(36).substr(2, 6)}-${Math.random().toString(36).substr(2, 6)}-${Math.random().toString(36).substr(2, 5)}`.toUpperCase();
-      const webhookSecret = Math.random().toString(36).substr(2, 20);
-      const webhookUrl = `http://localhost:8000/api/signal-bot/webhook/receive/${webhookSecret}/`;
-
-      const botData = {
-        id: systemId,
-        name: botName,
-        bot_type: botType,
-        trading_mode: tradingMode,
-        exchange,
-        webhook_url: webhookUrl,
-        webhook_secret: webhookSecret,
-        system_generated_id: systemId,
-        trade_amount_type: tradeAmountType,
-        trade_amount_value: parseFloat(tradeAmountValue),
-        tradingview_json: {
-          action: "{{strategy.order.action}}",
-          ticker: "{{ticker}}",
-          price: "{{close}}",
-          quantity: "{{strategy.order.contracts}}",
-          secret: webhookSecret
-        }
-      };
-
-      setCreatedBot(botData);
-      setIsCreating(false);
+    try {
+      // 1) Store exchange API credentials first (encrypted server-side).
+      // Demo mode → is_testnet (sandbox keys); Real → live keys.
+      await exchangesApi.createCredentials({
+        exchange_name: exchange,
+        api_key: apiKey,
+        secret_key: apiSecret,
+        is_testnet: tradingMode === 'demo',
+      });
+      // 2) Create the signal bot. Backend generates bot_id + webhook_url +
+      // webhook_message; `default_amount` is the only amount field (percentage
+      // mode has no backend equivalent — value is sent as a fixed amount).
+      const bot = await botsApi.createSignalBot({
+        bot_name: botName,
+        exchange_name: exchange,
+        market_type: botType,
+        trading_pair: tradingPair.trim().toUpperCase(),
+        default_amount: tradeAmountValue,
+      });
+      setCreatedBot(bot as unknown as typeof createdBot);
       toast.success("Signal bot created successfully!");
-    }, 1500);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsCreating(false);
+    }
   };
 
   const handleCopy = (text: string, label: string) => {
@@ -90,7 +106,7 @@ const CreateSignalBot = () => {
         <Alert className="bg-green-500/10 border-green-500">
           <CheckCircle2 className="h-4 w-4 text-green-500" />
           <AlertDescription>
-            Bot <strong>{createdBot.name}</strong> has been created and is ready to receive TradingView alerts
+            Bot <strong>{createdBot.bot_name}</strong> has been created and is ready to receive TradingView alerts
           </AlertDescription>
         </Alert>
 
@@ -107,13 +123,13 @@ const CreateSignalBot = () => {
                 <Label className="text-sm font-semibold">System Generated ID</Label>
                 <div className="flex gap-2">
                   <Input
-                    value={createdBot.system_generated_id}
+                    value={createdBot.bot_id}
                     readOnly
                     className="font-mono bg-muted"
                   />
                   <Button
                     variant="outline"
-                    onClick={() => handleCopy(createdBot.system_generated_id, "Bot ID")}
+                    onClick={() => handleCopy(createdBot.bot_id, "Bot ID")}
                   >
                     <Copy className="h-4 w-4" />
                   </Button>
@@ -144,13 +160,13 @@ const CreateSignalBot = () => {
                 <Label className="text-sm font-semibold">TradingView Alert Message (JSON)</Label>
                 <div className="relative">
                   <pre className="p-4 rounded-md bg-muted text-xs font-mono overflow-x-auto">
-{JSON.stringify(createdBot.tradingview_json, null, 2)}
+{JSON.stringify(createdBot.webhook_message, null, 2)}
                   </pre>
                   <Button
                     variant="outline"
                     size="sm"
                     className="absolute top-2 right-2"
-                    onClick={() => handleCopy(JSON.stringify(createdBot.tradingview_json), "JSON config")}
+                    onClick={() => handleCopy(JSON.stringify(createdBot.webhook_message), "JSON config")}
                   >
                     <Copy className="h-3 w-3" />
                   </Button>
@@ -166,15 +182,11 @@ const CreateSignalBot = () => {
               <AlertDescription className="text-sm">
                 <strong>Bot Details:</strong>
                 <ul className="mt-2 space-y-1 text-xs">
-                  <li>• Exchange: <strong>{createdBot.exchange.toUpperCase()}</strong></li>
-                  <li>• Trading Mode: <strong>{createdBot.trading_mode.toUpperCase()}</strong></li>
-                  <li>• Bot Type: <strong>{createdBot.bot_type.toUpperCase()}</strong></li>
-                  <li>• Trade Amount: <strong>
-                    {createdBot.trade_amount_type === 'percentage' 
-                      ? `${createdBot.trade_amount_value}% of wallet` 
-                      : `${createdBot.trade_amount_value} ${createdBot.bot_type === 'futures' ? 'USDT' : 'coins'}`
-                    }
-                  </strong></li>
+                  <li>• Exchange: <strong>{createdBot.exchange_name?.toUpperCase()}</strong></li>
+                  <li>• Trading Pair: <strong>{createdBot.trading_pair}</strong></li>
+                  <li>• Market Type: <strong>{createdBot.market_type?.toUpperCase()}</strong></li>
+                  <li>• Trade Amount: <strong>{createdBot.default_amount} USDT/coin per trade</strong></li>
+                  <li>• Trading Mode: <strong>{tradingMode.toUpperCase()}</strong></li>
                 </ul>
               </AlertDescription>
             </Alert>
@@ -195,6 +207,7 @@ const CreateSignalBot = () => {
                   setApiKey("");
                   setApiSecret("");
                   setTradeAmountValue("");
+                  setTradingPair("");
                 }}
               >
                 Create Another Bot
@@ -265,6 +278,19 @@ const CreateSignalBot = () => {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            {/* Trading Pair (required by backend: BASE/QUOTE) */}
+            <div className="space-y-2">
+              <Label htmlFor="tradingPair">Trading Pair *</Label>
+              <Input
+                id="tradingPair"
+                placeholder="e.g., BTC/USDT"
+                value={tradingPair}
+                onChange={(e) => setTradingPair(e.target.value)}
+                required
+              />
+              <p className="text-xs text-muted-foreground">Format: BASE/QUOTE (e.g. BTC/USDT)</p>
             </div>
 
             {/* Trading Mode */}

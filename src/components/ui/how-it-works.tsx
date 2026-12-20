@@ -57,7 +57,7 @@ const HowItWorks: React.FC<HowItWorksProps> = ({
       ctxRef.current = ctx;
     }, 50);
 
-    let ctxRef = { current: null as gsap.Context | null };
+    const ctxRef = { current: null as gsap.Context | null };
     return () => { clearTimeout(timer); ctxRef.current?.revert(); };
   }, []);
 

@@ -34,8 +34,9 @@ const Transactions = () => {
   });
 
   const rows = useMemo(() => asList<PaymentTransaction>(data), [data]);
-  const pag = data as any;
-  const total = typeof pag?.count === "number" ? pag.count : rows.length;
+  // Paginated and plain-list responses share one wire endpoint; narrow without `any`.
+  const pag = data && !Array.isArray(data) ? data : null;
+  const total = pag ? pag.count : rows.length;
   const hasNext = !!pag?.next;
 
   return (

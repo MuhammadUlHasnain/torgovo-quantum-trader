@@ -4,7 +4,7 @@
 export interface PaginatedResponse<T> { count: number; next: string | null; previous: string | null; results: T[]; }
 
 export interface ApiErrorEnvelope {
-  error: { code: string; message: string; details?: any; field_errors?: Record<string, string[]> } | string;
+  error: { code: string; message: string; details?: unknown; field_errors?: Record<string, string[]> } | string;
   timestamp?: string;
 }
 
@@ -12,7 +12,7 @@ export interface ApiErrorEnvelope {
 export interface UserProfile {
   subscription_plan: string; subscription_plan_display: string;
   max_bots_allowed: number; timezone: string;
-  trading_preferences: Record<string, any>;
+  trading_preferences: Record<string, unknown>;
   demo_trading_enabled: boolean;
   email_notifications: boolean; sms_notifications: boolean; push_notifications: boolean;
   is_subscription_active: boolean;
@@ -27,6 +27,7 @@ export interface User {
   is_email_verified: boolean; is_phone_verified: boolean;
   two_factor_enabled: boolean; is_staff?: boolean;
   date_joined: string; last_login: string; timezone: string;
+  email_notifications?: boolean; sms_notifications?: boolean; push_notifications?: boolean;
   profile?: UserProfile;
 }
 
@@ -85,13 +86,16 @@ export interface MartingaleBot extends BotBase {
 
 export interface Order {
   id: string; user: string; pair: string;
-  side: "BUY" | "SELL";
+  /** "" when the wire omits the side; see src/lib/orders.ts. */
+  side: "BUY" | "SELL" | "";
   category: string; order_type: string;
   quantity: number; price: number; exchange: string;
-  status: "pending" | "executed" | "cancelled" | "failed";
+  /** Spot lifecycle (pending/executed/cancelled/failed) or bot lifecycle
+   *  (open/closed) — both are passed through lowercased by the adapter. */
+  status: "pending" | "executed" | "cancelled" | "failed" | "open" | "closed" | "";
   signal_bot: string | null; grid_bot: string | null;
   martingale_bot: string | null; investor_portfolio: string | null;
-  description: string; details: Record<string, any>; created_at: string;
+  description: string; details: Record<string, unknown>; created_at: string;
 }
 
 // ---------- Exchanges ----------
@@ -114,7 +118,7 @@ export interface Exchange {
   id?: string; name: string; display_name: string;
   is_active: boolean; supports_testnet: boolean;
   supported_features: string[]; rate_limit_per_minute?: number;
-  fee_rates: Record<string, any>;
+  fee_rates: Record<string, unknown>;
 }
 export interface TradingPair {
   id: string; exchange: string; symbol: string;
@@ -131,7 +135,7 @@ export interface SubscriptionPlan {
   max_bots_allowed: number; max_webhooks_allowed: number;
   bot_types: string[]; market: "spot" | "spot_futures";
   max_signals_per_month: number; max_exchanges: number;
-  features: Record<string, any>; is_active: boolean; trial_days: number;
+  features: Record<string, unknown>; is_active: boolean; trial_days: number;
 }
 export interface BotSubscription {
   id: string; user: string; plan: SubscriptionPlan;
@@ -150,6 +154,20 @@ export interface InvestorDeposit {
   amount: string; currency: string;
   status: "pending" | "approved" | "rejected";
   blockchain: string; transaction_hash: string; from_address: string; created_at: string;
+}
+export interface QuantumLock {
+  id: string; user: string; fund: string; name: string;
+  amount: string; lock_days: number; term_number: number;
+  status: "active" | "cancelled" | "closed";
+  starts_at: string; matures_at: string; credited_term: number;
+  profit_credited_total: string; withdrawn_total: string;
+  deposit: string | null; subscription: string | null;
+}
+export interface QuantumWithdrawalRequest {
+  id: string; user: string; lock: string;
+  amount_requested: string; status: "pending" | "approved" | "rejected";
+  admin_entered_payout: string | null; admin_notes: string | null;
+  decided_at: string | null; requested_at: string;
 }
 export interface WithdrawalRequest {
   id: string; user: string; amount: string; currency: string;
@@ -182,11 +200,29 @@ export interface PayoutRequestRow {
   status: "pending" | "approved" | "rejected";
   admin_entered_payout: string | null; admin_notes: string | null;
   decided_at: string | null; requested_at: string;
+  // Present on the staff list (payments/admin/payout-requests/).
+  user?: string; user_email?: string;
+  decided_by?: string | null; decided_by_email?: string | null;
+}
+
+// ---------- Trading presets & indicator feed ----------
+export type StrategyKind = "quantum_ai" | "grid" | "martingale" | "signal";
+export interface StrategyConfig {
+  id: string; name: string; strategy: StrategyKind;
+  default_parameters: Record<string, unknown>;
+  description: string; is_active: boolean;
+}
+export interface TechnicalIndicatorRow {
+  id: string; indicator_type: "EMA" | "RSI" | "MACD" | "BB";
+  exchange_name: string; pair: string;
+  values: Record<string, unknown>;
+  color: string | null; prev_color: string | null;
+  triggered_at: string | null; created_at: string;
 }
 
 // ---------- Admin ----------
 /** Admin KPI payload — field set is backend-defined; render known keys defensively. */
-export type AdminDashboardStats = Record<string, any>;
+export type AdminDashboardStats = Record<string, unknown>;
 export type AdminUser = User & { is_active?: boolean; is_restricted?: boolean };
 export interface AdminSendEmailRequest { subject: string; message: string; recipients?: string[]; send_to_all?: boolean; }
 
@@ -206,7 +242,7 @@ export type MySubscriptionResponse = BotSubscription | { subscription: BotSubscr
 export interface BotUsage {
   signals_used_this_month: number;
   monthly_signal_limit: number;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 export interface TelegramSubscribeRequest {
   plan_id: string;
@@ -223,7 +259,7 @@ export interface PaymentCoin {
   chain: string;
   deposit_address: string | null;
   network_fee: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 export interface PaymentQuote {
   coin: PaymentCoin;
@@ -238,6 +274,7 @@ export interface PaymentCode {
   fiat_amount: string;
   status: "awaiting_payment" | "submitted" | "approved" | "rejected";
   quote_window_expires_at?: string;
+  coin?: PaymentCoin;
   quote?: PaymentQuote;
   locked_rate?: string | null;
   locked_crypto_amount?: string | null;
@@ -245,7 +282,7 @@ export interface PaymentCode {
   plan_id?: string;
   billing_cycle?: BillingCycle;
   created_at?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 export interface CreatePaymentCodeRequest {
   order_kind: "telegram_signal" | "bot";
@@ -253,3 +290,181 @@ export interface CreatePaymentCodeRequest {
   billing_cycle?: BillingCycle;
 }
 
+
+// ---------- Loose / partially-documented shapes ----------
+/** Escape hatch for responses whose payload is not yet formally specified. */
+export type LooseObject = Record<string, unknown>;
+
+/** Wallet row used by /payments/ and /exchanges/ blockchain-address endpoints. */
+export interface BlockchainAddress {
+  id?: string;
+  coin?: string;
+  coin_type?: string;
+  blockchain?: string;
+  chain?: string;
+  address?: string;
+  deposit_address?: string | null;
+  [key: string]: unknown;
+}
+
+export interface AdminChannel {
+  id?: string;
+  name?: string;
+  channel_id?: string;
+  description?: string;
+  /** Not in the serializer today; the list badge falls back to "active". */
+  status?: string;
+  created_at?: string;
+  [key: string]: unknown;
+}
+
+/** Per-bot-type bucket inside /users/admin/bots/overview/ `by_type`. */
+export interface AdminBotTypeStats {
+  total: number;
+  active: number;
+  running: number;
+  exchanges?: Record<string, number>;
+  /** Present on `quantum_ai` only. */
+  total_deposited?: number;
+  total_profit_loss?: number;
+  [key: string]: unknown;
+}
+
+/**
+ * /users/admin/bots/overview/ — a single OBJECT, not a list.
+ * Mirrors apps/users/views.py::admin_bots_overview.
+ */
+export interface AdminBotsOverview {
+  total_bots: number;
+  running_bots: number;
+  total_users: number;
+  daily_trades: number;
+  platform_volume: number;
+  by_type: {
+    webhook_alerts: AdminBotTypeStats;
+    grid_bots: AdminBotTypeStats;
+    martingale_bots: AdminBotTypeStats;
+    quantum_ai: AdminBotTypeStats;
+  };
+  by_exchange: Record<string, number>;
+  [key: string]: unknown;
+}
+
+/**
+ * /users/admin/trade-logs/ rows — `OrderSerializer` over the legacy
+ * `BotOrder` model, so field names stay capitalised on the wire.
+ */
+export interface AdminTradeLogRow {
+  id?: string;
+  Time?: string;
+  user?: string | null;
+  user_info?: LooseObject | null;
+  Pair?: string | null;
+  PairConfig?: number | null;
+  Indicators?: number | null;
+  Side?: string | null;
+  Category?: string | null;
+  Order_type?: string | null;
+  Quantity?: string | number | null;
+  Price?: string | number | null;
+  Exchange?: string | null;
+  Take_Profit?: string | number | null;
+  Stop_Loss?: string | number | null;
+  Description?: string | null;
+  Details?: unknown;
+  signal_bot?: string | null;
+  grid_bot?: string | null;
+  martingale_bot?: string | null;
+  quantum_ai_investment?: string | null;
+  signal_bot_info?: LooseObject | null;
+  grid_bot_info?: LooseObject | null;
+  martingale_bot_info?: LooseObject | null;
+  quantum_ai_info?: LooseObject | null;
+  [key: string]: unknown;
+}
+
+/** /bots/pair-configs/ rows — fields not consumed by the dashboard yet. */
+export interface BotPairConfig { [key: string]: unknown; }
+/** /subscriptions/signals/ rows. */
+export interface SignalRow { [key: string]: unknown; }
+/** /subscriptions/signal-results/ rows. */
+export interface SignalResultRow { [key: string]: unknown; }
+/** Public /subscriptions/channels/ rows. */
+export interface ChannelRow { [key: string]: unknown; }
+/** /investments/positions/ rows. */
+export interface Position { [key: string]: unknown; }
+/** /analytics/exchanges/ and /trading/status/ — untyped payloads. */
+export interface TradingStatus { [key: string]: unknown; }
+
+// ---------- Analytics (§10) ----------
+export interface AnalyticsTrendPoint {
+  date?: string;
+  total?: number | string;
+  count?: number | string;
+  [key: string]: unknown;
+}
+export interface AnalyticsCurrencyRow {
+  currency?: string;
+  total?: number | string;
+  count?: number | string;
+  [key: string]: unknown;
+}
+export interface AnalyticsPairRow {
+  pair?: string;
+  volume?: number | string;
+  count?: number | string;
+  [key: string]: unknown;
+}
+export interface AnalyticsRevenue {
+  net_revenue?: number | string;
+  total_deposits?: number | string;
+  total_withdrawals?: number | string;
+  currency_breakdown?: AnalyticsCurrencyRow[];
+  [key: string]: unknown;
+}
+export interface AnalyticsFinancial {
+  revenue?: AnalyticsRevenue;
+  deposit_trend?: AnalyticsTrendPoint[];
+  withdrawal_trend?: AnalyticsTrendPoint[];
+  currency_breakdown?: AnalyticsCurrencyRow[];
+  [key: string]: unknown;
+}
+export interface AnalyticsTrading {
+  total_orders?: number | string;
+  /** Orders with a non-null Realized_PnL (closed trades) in the period. */
+  closed_orders?: number | string;
+  /** Closed trades with Realized_PnL > 0. */
+  winning_orders?: number | string;
+  /** winning_orders / closed_orders * 100, already rounded by the backend. */
+  win_rate?: number | string;
+  /** Sum of Realized_PnL across closed trades. */
+  realized_pnl_total?: number | string;
+  strategy_breakdown?: Record<string, number | string>;
+  top_pairs?: AnalyticsPairRow[];
+  side_distribution?: Array<{ side?: string; count?: number | string; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+export interface AnalyticsUsers {
+  total_users?: number | string;
+  active_users?: {
+    dau?: number | string;
+    wau?: number | string;
+    mau?: number | string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+export interface AnalyticsExchanges {
+  period_days?: number;
+  exchange_volume?: Array<{
+    exchange?: string;
+    total_orders?: number | string;
+    total_volume?: number | string;
+    avg_quantity?: number | string;
+    [key: string]: unknown;
+  }>;
+  exchange_pairs?: Record<string, Array<{ pair?: string; count?: number | string; volume?: number | string }>>;
+  /** Keys: <exchange>, <exchange>_grid, <exchange>_martingale. */
+  active_bots_per_exchange?: Record<string, number>;
+  [key: string]: unknown;
+}

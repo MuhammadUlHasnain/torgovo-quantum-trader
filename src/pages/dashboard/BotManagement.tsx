@@ -12,10 +12,27 @@ import { LineChart } from "lucide-react";
 import { toast } from "sonner";
 import { botsApi, asList } from "@/lib/services";
 import { errorMessage } from "@/lib/api";
-import type { Order } from "@/types/api";
+import type { GridBot, MartingaleBot, Order, SignalBot } from "@/types/api";
 
 type Kind = "grid" | "martingale" | "signal";
 
+/**
+ * Loosely-typed view over any of the three bot payloads: the shared table
+ * reads a few fields per kind, so they are declared here as optional rather
+ * than duplicating the markup three times.
+ */
+type BotWire = {
+  id?: string; bot_name?: string; exchange?: string; exchange_name?: string;
+  trading_pair?: string; status?: string;
+  is_running?: boolean; is_active?: boolean;
+  total_profit_loss?: string; total_trades?: number; created_at?: string;
+  favor_levels?: number; against_levels?: number;
+  level_spacing_percent?: string; base_amount?: string; multiplier_factor?: string;
+  take_profit_percent?: string | number; stop_loss_percent?: string | number;
+  webhook_url?: string; webhook_id?: string; default_amount?: string;
+  max_position_size?: string; started_at?: string | null; successful_trades?: number;
+  current_level?: number; current_grid_level?: number;
+};
 interface BotRow {
   id: string;
   kind: Kind;
@@ -26,7 +43,9 @@ interface BotRow {
   profit: number;
   trades: number;
   created: string;
-  raw: any;
+  /** Signal bots only: `is_active` is their one switch (no start/stop action). */
+  active?: boolean;
+  raw: BotWire;
 }
 
 const statusDot = (s: string) =>
@@ -50,23 +69,23 @@ const BotManagement = () => {
 
   const bots: BotRow[] = useMemo(() => {
     const rows: BotRow[] = [];
-    asList<any>(gridQ.data).forEach((b) => rows.push({
+    asList<BotWire>(gridQ.data).forEach((b) => rows.push({
       id: b.id, kind: "grid", name: b.bot_name, exchange: b.exchange_name || b.exchange,
       pair: b.trading_pair, status: b.is_running ? "running" : (b.status ?? "idle"),
       profit: parseFloat(b.total_profit_loss ?? "0"), trades: b.total_trades ?? 0,
       created: b.created_at, raw: b,
     }));
-    asList<any>(martQ.data).forEach((b) => rows.push({
+    asList<BotWire>(martQ.data).forEach((b) => rows.push({
       id: b.id, kind: "martingale", name: b.bot_name, exchange: b.exchange_name || b.exchange,
       pair: b.trading_pair, status: b.is_running ? "running" : (b.status ?? "idle"),
       profit: parseFloat(b.total_profit_loss ?? "0"), trades: b.total_trades ?? 0,
       created: b.created_at, raw: b,
     }));
-    asList<any>(sigQ.data).forEach((b) => rows.push({
+    asList<BotWire>(sigQ.data).forEach((b) => rows.push({
       id: b.id, kind: "signal", name: b.bot_name, exchange: b.exchange_name || b.exchange,
-      pair: b.trading_pair, status: b.status ?? "idle",
+      pair: b.trading_pair, status: b.is_active ? "running" : "idle",
       profit: parseFloat(b.total_profit_loss ?? "0"), trades: b.total_trades ?? 0,
-      created: b.created_at, raw: b,
+      created: b.created_at, active: !!b.is_active, raw: b,
     }));
     return rows;
   }, [gridQ.data, martQ.data, sigQ.data]);
@@ -108,12 +127,14 @@ const BotManagement = () => {
   };
 
   const handleStartStop = async (bot: BotRow) => {
-    if (bot.kind === "signal") {
-      toast.info("Signal bots are triggered by TradingView webhooks — no start/stop switch.");
-      return;
-    }
     setBusyBot(bot.id);
     try {
+      if (bot.kind === "signal") {
+        const r = await botsApi.toggleSignalBotActive(bot.id);
+        toast.success(r.is_active ? "Signal bot activated." : "Signal bot deactivated.");
+        invalidate();
+        return;
+      }
       if (bot.kind === "grid") {
         await (bot.status === "running" ? botsApi.gridStop(bot.id) : botsApi.gridStart(bot.id));
       } else {
@@ -278,12 +299,12 @@ const BotManagement = () => {
                       </CardDescription>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {selectedBotDetails.kind !== "signal" && (
-                        <Button variant="outline" size="sm" disabled={busyBot === selectedBotDetails.id} onClick={() => handleStartStop(selectedBotDetails)}>
-                          {busyBot === selectedBotDetails.id ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : selectedBotDetails.status === "running" ? <Pause className="mr-1 h-4 w-4" /> : <Play className="mr-1 h-4 w-4" />}
-                          {selectedBotDetails.status === "running" ? "Stop" : "Start"}
-                        </Button>
-                      )}
+                      <Button variant="outline" size="sm" disabled={busyBot === selectedBotDetails.id} onClick={() => handleStartStop(selectedBotDetails)}>
+                        {busyBot === selectedBotDetails.id ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : selectedBotDetails.status === "running" ? <Pause className="mr-1 h-4 w-4" /> : <Play className="mr-1 h-4 w-4" />}
+                        {selectedBotDetails.kind === "signal"
+                          ? selectedBotDetails.active ? "Deactivate" : "Activate"
+                          : selectedBotDetails.status === "running" ? "Stop" : "Start"}
+                      </Button>
                       <Button variant="outline" size="sm" asChild>
                         <Link to={`/dashboard/bots/${selectedBotDetails.kind}/${selectedBotDetails.id}`}>
                           <ExternalLink className="mr-1 h-4 w-4" />
